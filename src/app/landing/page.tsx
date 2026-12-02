@@ -46,6 +46,7 @@ import {
   Zap,
 } from 'lucide-react'
 import styles from './landing.module.css'
+import { LandingAnalytics, trackLandingEvent } from './landing-analytics'
 
 type IconType = typeof MessageCircle
 
@@ -443,6 +444,7 @@ export default function LandingPage() {
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'No pudimos enviar la solicitud.')
       setIsSubmitted(true)
+      trackLandingEvent('crm_demo_request', { form: 'contacto' })
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'No pudimos enviar la solicitud. Probá nuevamente.')
     } finally {
@@ -452,6 +454,7 @@ export default function LandingPage() {
 
   return (
     <div className={styles.siteShell}>
+      <LandingAnalytics />
       <header className={styles.header}>
         <div className={styles.navbar}>
           <a href="#inicio" className={styles.brand} aria-label="JustCRM, ir al inicio">
@@ -725,7 +728,7 @@ export default function LandingPage() {
           </Reveal>
         </section>
 
-        <section className={`${styles.section} ${styles.scopeSection}`}>
+        <section className={`${styles.section} ${styles.scopeSection}`} data-track="alcance">
           <Reveal className={styles.scopeIntro}>
             <Pill icon={Sparkles}>Sin paquetes cerrados</Pill>
             <h2>Una implementación organizada alrededor de tu empresa.</h2>
