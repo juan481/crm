@@ -2,10 +2,35 @@ import { NextRequest, NextResponse } from 'next/server'
 import { sendEmail } from '@/lib/email'
 import { prisma } from '@/lib/db'
 
+/** Escapa lo que escribe el visitante antes de meterlo en el HTML del mail. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+const MAX_LENGTH = { name: 120, company: 160, email: 200, phone: 40, message: 3000 }
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
-    const { name, company, email, phone, message } = body
+    const { name, company, email, phone, message, website } = body
+
+    // Campo trampa (invisible en la landing): si viene completo es un bot. Se
+    // responde OK para que no reintente, pero no se manda ni se guarda nada.
+    if (website) {
+      return NextResponse.json({ success: true, message: '¡Gracias! Tu solicitud ha sido recibida correctamente.' })
+    }
+
+    const tooLong = (Object.keys(MAX_LENGTH) as (keyof typeof MAX_LENGTH)[]).some(
+      (key) => body[key] != null && (typeof body[key] !== 'string' || body[key].length > MAX_LENGTH[key])
+    )
+    if (tooLong || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim()))) {
+      return NextResponse.json({ error: 'Revisá los datos del formulario.' }, { status: 400 })
+    }
 
     if (!name || !email || !phone) {
       return NextResponse.json(
@@ -15,6 +40,13 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanPhone = String(phone).trim()
+    const safe = {
+      name: escapeHtml(name),
+      company: escapeHtml(company),
+      email: escapeHtml(email),
+      phone: escapeHtml(cleanPhone),
+      message: escapeHtml(message),
+    }
     const fechaHora = new Date().toLocaleString('es-AR', {
       timeZone: 'America/Argentina/Buenos_Aires',
       dateStyle: 'full',
@@ -54,21 +86,21 @@ export async function POST(req: NextRequest) {
             <table>
               <tr>
                 <th>Nombre:</th>
-                <td><strong style="color: #0f172a; font-size: 15px;">${name}</strong></td>
+                <td><strong style="color: #0f172a; font-size: 15px;">${safe.name}</strong></td>
               </tr>
               <tr>
                 <th>Empresa:</th>
-                <td>${company || 'No especificada'}</td>
+                <td>${safe.company || 'No especificada'}</td>
               </tr>
               <tr>
                 <th>Email:</th>
-                <td><a href="mailto:${email}" style="color: #4f46e5; text-decoration: none; font-weight: 600;">${email}</a></td>
+                <td><a href="mailto:${encodeURIComponent(String(email).trim())}" style="color: #4f46e5; text-decoration: none; font-weight: 600;">${safe.email}</a></td>
               </tr>
               <tr>
                 <th>WhatsApp / Tel:</th>
-                <td><a href="https://wa.me/${cleanPhone.replace(/[^0-9]/g, '')}" style="color: #059669; font-weight: bold; text-decoration: none;">${cleanPhone}</a></td>
+                <td><a href="https://wa.me/${cleanPhone.replace(/[^0-9]/g, '')}" style="color: #059669; font-weight: bold; text-decoration: none;">${safe.phone}</a></td>
               </tr>
-              ${message ? `<tr><th>Consulta / Notas:</th><td style="color: #334155; font-style: italic;">${message}</td></tr>` : ''}
+              ${message ? `<tr><th>Consulta / Notas:</th><td style="color: #334155; font-style: italic;">${safe.message}</td></tr>` : ''}
               <tr>
                 <th>Fecha y Hora:</th>
                 <td>${fechaHora}</td>
@@ -93,7 +125,7 @@ export async function POST(req: NextRequest) {
     try {
       await sendEmail({
         to: 'contacto@justcreate.com.ar',
-        subject: `🚀 Solicitud de Demo JustCRM: ${name} (${company || 'Web Lead'})`,
+        subject: `🚀 Solicitud de Demo JustCRM: ${String(name).replace(/[\r\n]+/g, ' ')} (${String(company || 'Web Lead').replace(/[\r\n]+/g, ' ')})`,
         html: htmlContent,
       })
       console.log(`[Contacto API] Email de contacto enviado exitosamente para ${email}`)
@@ -101,11 +133,15 @@ export async function POST(req: NextRequest) {
       console.error('[Contacto API] Error al enviar email:', emailErr)
     }
 
-    // 2. Registro en base de datos si existe organización
+    // 2. Registro como prospecto en el CRM de Just Create. La base es compartida
+    // entre organizaciones (clientes): NUNCA "la primera que aparezca", solo la
+    // que diga LANDING_LEADS_ORG_ID. Sin esa variable, solo sale el mail.
     try {
-      const defaultOrg = await prisma.organization.findFirst({
-        select: { id: true },
-      })
+      const leadsOrgId = process.env.LANDING_LEADS_ORG_ID?.trim()
+      const defaultOrg = leadsOrgId
+        ? await prisma.organization.findUnique({ where: { id: leadsOrgId }, select: { id: true } })
+        : null
+      if (!leadsOrgId) console.warn('[Contacto API] LANDING_LEADS_ORG_ID sin configurar: el lead no se guarda en el CRM (sí sale el mail).')
       if (defaultOrg) {
         await prisma.client.create({
           data: {

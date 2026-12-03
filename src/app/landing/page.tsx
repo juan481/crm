@@ -417,6 +417,8 @@ export default function LandingPage() {
   const [contactEmail, setContactEmail] = useState('')
   const [contactPhone, setContactPhone] = useState('')
   const [contactMessage, setContactMessage] = useState('')
+  // Campo trampa para bots (invisible): ver src/app/api/contacto/route.ts.
+  const [contactWebsite, setContactWebsite] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -439,6 +441,7 @@ export default function LandingPage() {
           email: contactEmail,
           phone: contactPhone,
           message: contactMessage,
+          website: contactWebsite,
         }),
       })
       const data = await response.json()
@@ -778,6 +781,16 @@ export default function LandingPage() {
                 <form onSubmit={handleSubmit}>
                   <div className={styles.formHead}><span>Solicitar una demo</span><strong>Conozcamos tu empresa</strong></div>
                   {submitError && <div className={styles.formError}>{submitError}</div>}
+                  <input
+                    type="text"
+                    name="website"
+                    value={contactWebsite}
+                    onChange={(event) => setContactWebsite(event.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, opacity: 0 }}
+                  />
                   <div className={styles.formGrid}>
                     <label>Nombre y apellido<input type="text" required value={contactName} onChange={(event) => setContactName(event.target.value)} placeholder="Tu nombre" /></label>
                     <label>Empresa<input type="text" value={contactCompany} onChange={(event) => setContactCompany(event.target.value)} placeholder="Nombre de la empresa" /></label>
