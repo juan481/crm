@@ -71,6 +71,7 @@
 .section ul {
   margin: 0 0 12px;
   padding-left: 22px;
+  list-style: disc;
 }
 
 .section li {
