@@ -799,7 +799,7 @@ export default function LandingPage() {
                   </div>
                   <label>¿Qué te gustaría ordenar o mejorar?<textarea rows={4} value={contactMessage} onChange={(event) => setContactMessage(event.target.value)} placeholder="Contanos brevemente sobre tu equipo, operación o integración que necesitás." /></label>
                   <button type="submit" disabled={isSubmitting}>{isSubmitting ? 'Enviando…' : 'Quiero ver JustCRM'} {!isSubmitting && <ArrowRight size={17} />}</button>
-                  <small className={styles.privacyLine}><LockKeyhole size={13} />Usamos tus datos únicamente para responder esta solicitud.</small>
+                  <small className={styles.privacyLine}><LockKeyhole size={13} />Usamos tus datos únicamente para responder esta solicitud. <Link href="/landing/privacidad">Política de privacidad</Link></small>
                 </form>
               )}
             </Reveal>
@@ -813,7 +813,7 @@ export default function LandingPage() {
           <p>Ventas, operación y administración conectadas en un solo sistema.</p>
           <div><a href="#producto">Producto</a><a href="#ia">IA</a><a href="#integraciones">Integraciones</a><a href="#contacto">Contacto</a></div>
         </div>
-        <div className={styles.footerBottom}><span>© {new Date().getFullYear()} JustCRM · Desarrollado por Just Create</span><Link href="/login">Ingresar al sistema <ArrowRight size={14} /></Link></div>
+        <div className={styles.footerBottom}><span>© {new Date().getFullYear()} JustCRM · Desarrollado por Just Create · <Link href="/landing/privacidad">Privacidad</Link></span><Link href="/login">Ingresar al sistema <ArrowRight size={14} /></Link></div>
       </footer>
     </div>
   )

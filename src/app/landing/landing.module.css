@@ -558,6 +558,7 @@
 .contactCard form > label { margin-top: 15px; }
 .contactCard form > button { width: 100%; min-height: 48px; margin-top: 19px; display: flex; align-items: center; justify-content: center; gap: 9px; color: #fff; border: 0; border-radius: 12px; background: linear-gradient(135deg, #0584a6, #095f8f); box-shadow: 0 13px 25px rgba(3,117,150,.2); font-size: 11px; font-weight: 700; cursor: pointer; }
 .contactCard form > button:disabled { cursor: wait; opacity: .7; }
+.privacyLine a { color: inherit; text-decoration: underline; }
 .privacyLine { margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; color: #9099aa; font-size: 8px; }
 .formError { margin-bottom: 14px; padding: 11px; color: #b42318; border: 1px solid #f6c9c5; border-radius: 10px; background: #fff3f2; font-size: 9px; }
 .successState { min-height: 465px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
@@ -575,6 +576,7 @@
 .footerTop a:hover, .footerBottom a:hover { color: #54d6d2; }
 .footerBottom { padding-top: 22px; display: flex; align-items: center; justify-content: space-between; font-size: 8px; }
 .footerBottom a { display: flex; align-items: center; gap: 6px; }
+.footerBottom span a { display: inline; }
 
 @keyframes landingFloat {
   0%, 100% { transform: translate3d(0,0,0); }
