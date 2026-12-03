@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sendEmail } from '@/lib/email'
+import { sendEmail, resolveOrgSmtpConfig } from '@/lib/email'
 import { prisma } from '@/lib/db'
 
 /** Escapa lo que escribe el visitante antes de meterlo en el HTML del mail. */
@@ -129,12 +129,35 @@ export async function POST(req: NextRequest) {
     let emailSent = false
     let leadSaved = false
 
+    // La organización de Just Create dentro del CRM (LANDING_LEADS_ORG_ID): de
+    // ella salen el mail (su SMTP/SES, como el resto del CRM; no hay uno global)
+    // y en ella se guarda el prospecto. La base es compartida entre clientes:
+    // NUNCA "la primera que aparezca".
+    const leadsOrgId = process.env.LANDING_LEADS_ORG_ID?.trim()
+    if (!leadsOrgId) console.warn('[Contacto API] LANDING_LEADS_ORG_ID sin configurar: no hay de dónde mandar el mail ni dónde guardar el lead.')
+    const leadsOrg = leadsOrgId
+      ? await prisma.organization
+          .findUnique({
+            where: { id: leadsOrgId },
+            select: {
+              id: true,
+              smtpHost: true, smtpPort: true, smtpUser: true, smtpPass: true, smtpFrom: true,
+              smtpProvider: true, sesRegion: true, sesAccessKeyId: true, sesSecretKey: true, sesFrom: true, sesConfigSet: true,
+            },
+          })
+          .catch((err) => {
+            console.error('[Contacto API] No se pudo leer la organización de leads:', err)
+            return null
+          })
+      : null
+
     // 1. Envío de correo a contacto@justcreate.com.ar
     try {
       await sendEmail({
         to: 'contacto@justcreate.com.ar',
         subject: `🚀 Solicitud de Demo JustCRM: ${String(name).replace(/[\r\n]+/g, ' ')} (${String(company || 'Web Lead').replace(/[\r\n]+/g, ' ')})`,
         html: htmlContent,
+        smtpConfig: resolveOrgSmtpConfig(leadsOrg),
       })
       emailSent = true
       console.log(`[Contacto API] Email de contacto enviado exitosamente para ${email}`)
@@ -142,16 +165,9 @@ export async function POST(req: NextRequest) {
       console.error('[Contacto API] Error al enviar email:', emailErr)
     }
 
-    // 2. Registro como prospecto en el CRM de Just Create. La base es compartida
-    // entre organizaciones (clientes): NUNCA "la primera que aparezca", solo la
-    // que diga LANDING_LEADS_ORG_ID. Sin esa variable, solo sale el mail.
+    // 2. Registro como prospecto en el CRM de Just Create.
     try {
-      const leadsOrgId = process.env.LANDING_LEADS_ORG_ID?.trim()
-      const defaultOrg = leadsOrgId
-        ? await prisma.organization.findUnique({ where: { id: leadsOrgId }, select: { id: true } })
-        : null
-      if (!leadsOrgId) console.warn('[Contacto API] LANDING_LEADS_ORG_ID sin configurar: el lead no se guarda en el CRM (sí sale el mail).')
-      if (defaultOrg) {
+      if (leadsOrg) {
         await prisma.client.create({
           data: {
             name,
@@ -160,7 +176,7 @@ export async function POST(req: NextRequest) {
             phone: cleanPhone,
             status: 'PROSPECT',
             tags: JSON.stringify(['Landing Page', 'Solicitud Demo', 'Web']),
-            organizationId: defaultOrg.id,
+            organizationId: leadsOrg.id,
           },
         })
         leadSaved = true
