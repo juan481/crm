@@ -16,7 +16,10 @@ const MAX_LENGTH = { name: 120, company: 160, email: 200, phone: 40, message: 30
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
+    const body = await req.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Revisá los datos del formulario.' }, { status: 400 })
+    }
     const { name, company, email, phone, message, website } = body
 
     // Campo trampa (invisible en la landing): si viene completo es un bot. Se
@@ -121,6 +124,11 @@ export async function POST(req: NextRequest) {
       </html>
     `
 
+    // Si no sale el mail NI se guarda el prospecto, el lead se perdería en
+    // silencio: en ese caso se avisa al visitante (que escriba por WhatsApp).
+    let emailSent = false
+    let leadSaved = false
+
     // 1. Envío de correo a contacto@justcreate.com.ar
     try {
       await sendEmail({
@@ -128,6 +136,7 @@ export async function POST(req: NextRequest) {
         subject: `🚀 Solicitud de Demo JustCRM: ${String(name).replace(/[\r\n]+/g, ' ')} (${String(company || 'Web Lead').replace(/[\r\n]+/g, ' ')})`,
         html: htmlContent,
       })
+      emailSent = true
       console.log(`[Contacto API] Email de contacto enviado exitosamente para ${email}`)
     } catch (emailErr) {
       console.error('[Contacto API] Error al enviar email:', emailErr)
@@ -154,10 +163,18 @@ export async function POST(req: NextRequest) {
             organizationId: defaultOrg.id,
           },
         })
+        leadSaved = true
         console.log(`[Contacto API] Prospecto registrado en base de datos: ${name}`)
       }
     } catch (dbErr) {
       console.warn('[Contacto API] No se pudo guardar lead en base de datos (ignorable):', dbErr)
+    }
+
+    if (!emailSent && !leadSaved) {
+      return NextResponse.json(
+        { error: 'No pudimos registrar tu solicitud. Escribinos por WhatsApp y te respondemos enseguida.' },
+        { status: 502 }
+      )
     }
 
     return NextResponse.json({
