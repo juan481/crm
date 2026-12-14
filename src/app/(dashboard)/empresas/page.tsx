@@ -66,6 +66,11 @@ export default function EmpresasPage() {
   const [tieneWeb,            setTieneWeb]            = useState('')
   const [esProveedorFilter,   setEsProveedorFilter]   = useState('')  // '' | 'si' | 'no'
   const [estadoFilter,        setEstadoFilter]        = useState('')  // estado comercial | 'ALERTA'
+  // Clientes unificados en Empresas (Abba, dic. 2026): ya no hay pantalla
+  // aparte — /clientes redirige acá con ?tipo=clientes. "Mi cartera" replica
+  // lo que hacía la vieja pantalla Clientes para un Vendedor.
+  const [tipo,                setTipo]                = useState<'' | 'clientes' | 'prospectos' | 'proveedores'>('')
+  const [cartera,             setCartera]             = useState(false)
   const [showFilters,         setShowFilters]         = useState(false)
   const [page,                setPage]                = useState(1)
 
@@ -119,8 +124,26 @@ export default function EmpresasPage() {
 
   const activeFilters = [filterActividadInput, filterCiudadInput, tieneWeb, esProveedorFilter, estadoFilter].filter(Boolean).length
 
+  // ?tipo=clientes|prospectos|proveedores (links viejos a /clientes, Dashboard).
+  // Se lee de window y no con useSearchParams para no obligar a un Suspense.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tipo')
+    if (t === 'clientes' || t === 'prospectos' || t === 'proveedores') {
+      setTipo(t)
+      if (t === 'clientes' && user?.role === 'SELLER') setCartera(true)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const aplicarTipo = (p: URLSearchParams) => {
+    if (tipo === 'clientes')    p.set('isCliente', 'true')
+    if (tipo === 'prospectos')  { p.set('isCliente', 'false'); if (!esProveedorFilter) p.set('esProveedor', 'false') }
+    if (tipo === 'proveedores') p.set('esProveedor', 'true')
+    if (cartera && user?.role === 'SELLER') p.set('scope', 'cartera')
+  }
+
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['empresas', search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, estadoFilter, page],
+    queryKey: ['empresas', search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, estadoFilter, tipo, cartera, page],
     queryFn: async () => {
       const p = new URLSearchParams({ page: String(page), limit: '20' })
       if (search.length >= 2)          p.set('search',          search)
@@ -131,6 +154,7 @@ export default function EmpresasPage() {
       if (esProveedorFilter === 'no')  p.set('esProveedor',      'false')
       if (estadoFilter === 'ALERTA')   p.set('conAlerta',        '1')
       else if (estadoFilter)           p.set('estadoComercial',  estadoFilter)
+      aplicarTipo(p)
       const res = await fetch(`/api/empresas?${p}`)
       if (!res.ok) throw new Error('Error al cargar empresas')
       return res.json()
@@ -142,7 +166,7 @@ export default function EmpresasPage() {
   // página, los ids seleccionados ya no corresponden a lo que se ve.
   useEffect(() => {
     setSelectedIds(new Set())
-  }, [search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, estadoFilter, page])
+  }, [search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, estadoFilter, tipo, cartera, page])
 
   // All empresas for merge selects (only loaded when merge modal is open) —
   // endpoint liviano, sólo trae lo que este picker usa (id/name/_count).
@@ -278,6 +302,11 @@ export default function EmpresasPage() {
       if (filterActividad.length >= 2) p.set('filterActividad', filterActividad)
       if (filterCiudad.length >= 2)    p.set('filterCiudad',    filterCiudad)
       if (tieneWeb)                    p.set('tieneWeb',        tieneWeb)
+      if (esProveedorFilter === 'si')  p.set('esProveedor',     'true')
+      if (esProveedorFilter === 'no')  p.set('esProveedor',     'false')
+      if (estadoFilter === 'ALERTA')   p.set('conAlerta',       '1')
+      else if (estadoFilter)           p.set('estadoComercial', estadoFilter)
+      aplicarTipo(p)
       const res = await fetch(`/api/empresas?${p}`)
       if (!res.ok) throw new Error()
       const json = await res.json()
@@ -450,7 +479,7 @@ export default function EmpresasPage() {
         <div>
           <h1 className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>Empresas</h1>
           <p className="text-sm mt-0.5" style={{ color: 'var(--color-text-muted)' }}>
-            Directorio de empresas y sus contactos vinculados
+            Clientes, prospectos y proveedores en un solo lugar, con sus contactos
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -511,6 +540,36 @@ export default function EmpresasPage() {
             </Button>
           )}
         </div>
+      </div>
+
+      {/* Tipo: todas / clientes / prospectos / proveedores (Abba, dic. 2026) */}
+      <div className="flex items-center gap-3 flex-wrap">
+        <div role="tablist" aria-label="Tipo de empresa" className="inline-flex rounded-xl p-1 gap-1" style={{ background: 'var(--color-surface-raised)', border: '1px solid var(--color-border)' }}>
+          {([
+            ['', 'Todas'],
+            ['clientes', 'Clientes'],
+            ['prospectos', 'Prospectos'],
+            ['proveedores', 'Proveedores'],
+          ] as const).map(([v, label]) => (
+            <button key={v || 'todas'} type="button" role="tab" aria-selected={tipo === v}
+              onClick={() => { setTipo(v); setPage(1); if (v !== 'clientes') setCartera(false) }}
+              className="px-3.5 py-1.5 text-sm font-medium rounded-lg transition-colors"
+              style={tipo === v
+                ? { background: 'var(--color-primary)', color: '#fff' }
+                : { color: 'var(--color-text-muted)' }}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {user?.role === 'SELLER' && (
+          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text)' }}>
+            <input type="checkbox" className="w-4 h-4" checked={cartera} onChange={e => { setCartera(e.target.checked); setPage(1) }} />
+            Sólo mi cartera
+          </label>
+        )}
+        {typeof data?.total === 'number' && (
+          <span className="text-sm" style={{ color: 'var(--color-text-muted)' }}>{data.total} {data.total === 1 ? 'resultado' : 'resultados'}</span>
+        )}
       </div>
 
       {/* Search + filter toggle */}

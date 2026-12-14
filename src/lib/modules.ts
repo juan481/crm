@@ -36,7 +36,7 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
   // Clientes a un Técnico puntual desde Permisos (pedido de Abba, caso
   // Kevin) — el default sigue siendo Vendedor+, ningún Técnico lo ve hasta
   // que alguien lo prenda a mano. Mismo criterio que Stock/Cotizador.
-  { id: 'clientes',       label: 'Clientes',        defaultRoles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'],                          minRole: 'TECHNICIAN' },
+  { id: 'clientes',       label: 'Clientes (en Empresas)',      defaultRoles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'],                          minRole: 'TECHNICIAN' },
   // Piso bajado a TECHNICIAN para que un Super Admin pueda activarle Pipeline
   // a un Técnico puntual desde Permisos — pedido de Abba (Seba, 2026-10-01):
   // deriva clientes directo a perfiles técnicos/IT para que vendan. El
@@ -151,7 +151,8 @@ export function getModule(id: string): ModuleDefinition | undefined {
 // TECHNICIAN desde el caso Kevin, pero nunca se agregó esta entrada).
 export const MODULE_ROUTES: Record<string, string> = {
   'mi-dia': '/mi-dia',
-  clientes: '/clientes',
+  // Clientes vive dentro de Empresas (dic. 2026): el módulo habilita /empresas.
+  clientes: '/empresas',
   catalogo: '/catalogo',
   'catalogo-gestion': '/catalogo/gestion',
   cotizador: '/cotizador',

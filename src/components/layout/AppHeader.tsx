@@ -268,7 +268,7 @@ export function AppHeader({ user, onMenuToggle }: AppHeaderProps) {
                   <li key={`${result.kind}-${result.id}`}>
                     <button
                       onClick={() => {
-                        router.push(result.kind === 'empresa' ? `/clientes/${result.id}` : `/contactos/${result.id}`)
+                        router.push(result.kind === 'empresa' ? `/empresas/${result.id}` : `/contactos/${result.id}`)
                         setSearchOpen(false)
                         setSearchQuery('')
                       }}

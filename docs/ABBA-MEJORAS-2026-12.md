@@ -1,7 +1,9 @@
 # ABBA — mejoras de la reunión con Sebastián Pierini (dic. 2026)
 
 Relevamiento de los 15 puntos contra lo que ya existe en el CRM, qué se hizo,
-qué falta y qué está bloqueado. Org de Abba: `4e5924f4-850b-407e-9853-6e22d5eaf54c`.
+qué falta y qué está bloqueado. **Para retomar el trabajo, empezar por
+[ABBA-HANDOFF.md](ABBA-HANDOFF.md)**; este archivo queda como registro del
+análisis. Org de Abba: `4e5924f4-850b-407e-9853-6e22d5eaf54c`.
 
 Regla para todo lo que sigue: la base de Supabase es **compartida entre
 tenants** → cambios de schema sólo aditivos/nullable, `db:push` antes del
@@ -13,7 +15,7 @@ deploy, nunca `--accept-data-loss`.
 
 | # | Pedido | Estado | Dónde |
 |---|---|---|---|
-| 1 | Empresas/Clientes unificados, semáforo, alertas | Hecho | Ficha de empresa (estado + alerta interna + resumen de oportunidades, cotizaciones, tickets, facturas, tareas); badge y filtro en Empresas y Clientes |
+| 1 | Empresas/Clientes unificados, semáforo, alertas | Hecho | Un solo ítem "Empresas y clientes" con pestañas Todas/Clientes/Prospectos/Proveedores; /clientes redirige. Ficha con estado + alerta interna + resumen + Seguimiento (actividad, oportunidades, tickets, tareas) |
 | 2 | Mi día | Hecho | Calendario mes/semana/día, indicadores por perfil, vencidas persistentes, vista de equipo |
 | 3 | Gerente Comercial / Supervisor | Hecho | Configuración → Usuarios: Sector + "A cargo de". Seba = Comercial, Emmanuel y Dino a cargo de Seba |
 | 4 | Tareas vencidas | Hecho | Quedan en Mi día y Dashboard hasta resolverse; historial automático al reasignar y al resolver con atraso |

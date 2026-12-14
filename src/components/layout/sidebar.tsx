@@ -43,6 +43,10 @@ interface NavItem {
   // por ModulePermission (Configuración > Permisos). Sin declarar = no pasa
   // por ese filtro (los settingsItems no lo llevan a propósito).
   moduleId?: string
+  // Módulos alternativos: el ítem se ve si CUALQUIERA de moduleId/alsoModuleIds
+  // está habilitado. Lo usa Empresas desde que absorbió a Clientes (dic. 2026):
+  // quien sólo tenía el módulo "Clientes" prendido sigue llegando.
+  alsoModuleIds?: string[]
   // Id de plugin (src/plugins/definitions.ts) — el ítem sólo se muestra si
   // ese plugin está activado para la organización. Sin declarar = siempre.
   requiresPlugin?: string
@@ -69,7 +73,9 @@ const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
   {
     label: 'Ventas',
     items: [
-      { label: 'Clientes',     href: '/clientes',     icon: <Users size={17} />,          roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER', 'HR', 'TECHNICIAN'], moduleId: 'clientes' },
+      // "Clientes" ya no es un ítem aparte: vive dentro de Empresas con el
+      // filtro Clientes / Prospectos / Proveedores (pedido de Abba, dic. 2026).
+      // /clientes redirige a /empresas?tipo=clientes.
       // El `roles` de cada ítem es el TECHO de lo que el toggle de Permisos
       // puede llegar a habilitar — tiene que incluir TODO rol que pase
       // roleAtLeast(rol, minRole) en modules.ts, si no el toggle queda
@@ -92,7 +98,7 @@ const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
       // Configuración → Catálogo). ADMINISTRATIVO a propósito AFUERA (ver
       // comentario de arriba del archivo: nunca tiene Catálogo·gestión).
       { label: 'Gestionar catálogo', href: '/catalogo/gestion', icon: <Package size={17} />, roles: ['TECHNICIAN', 'SELLER', 'HR'], moduleId: 'catalogo-gestion' },
-      { label: 'Empresas',     href: '/empresas',     icon: <Building2 size={17} />,       roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER', 'HR', 'TECHNICIAN'], moduleId: 'empresas' },
+      { label: 'Empresas y clientes', href: '/empresas', icon: <Building2 size={17} />, roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER', 'HR', 'TECHNICIAN'], moduleId: 'empresas', alsoModuleIds: ['clientes'] },
       { label: 'Contactos',    href: '/contactos',    icon: <UserCircle2 size={17} />,     roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER', 'HR', 'TECHNICIAN'], moduleId: 'contactos' },
     ],
   },
@@ -244,9 +250,11 @@ export function Sidebar({ user, crmName, logoUrl, vertical = null, mobile = fals
 
   const isModuleAllowed = (item: NavItem) => {
     if (!item.moduleId) return true
-    const row = modulePerms?.find((m) => m.id === item.moduleId)
-    if (!row) return true
-    return row.roles[user.role] !== false
+    return [item.moduleId, ...(item.alsoModuleIds ?? [])].some((id) => {
+      const row = modulePerms?.find((m) => m.id === id)
+      if (!row) return true
+      return row.roles[user.role] !== false
+    })
   }
 
   // `requiresPlugin`: el ítem aparece sólo si el plugin está activo. Mientras

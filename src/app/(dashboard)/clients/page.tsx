@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
 
 export default function ClientsRedirect() {
-  redirect('/clientes')
+  redirect('/empresas?tipo=clientes')
 }

@@ -142,18 +142,6 @@ export function EstadoYAlertaPanel({ empresa, canEdit }: { empresa: Empresa; can
             </div>
           </div>
         )}
-        {r && r.dealsAbiertos.length > 0 && (
-          <ul className="text-sm space-y-1">
-            {r.dealsAbiertos.map(d => (
-              <li key={d.id}>
-                <Link href={`/pipeline?dealId=${d.id}`} className="hover:underline" style={{ color: 'var(--color-text)' }}>
-                  {d.title}
-                </Link>
-                <span style={{ color: 'var(--color-text-muted)' }}> · {d.stage.toLowerCase()} · {formatCurrency(d.amount, d.currency)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
     </div>
   )

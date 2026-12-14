@@ -60,7 +60,7 @@ const ACTION_DEFS: Record<string, Action> = {
   'mi-asistencia':{ icon: ClipboardCheck, label: 'Asistencia', kind: 'link', href: '/mi-asistencia' },
   tareas:         { icon: CheckSquare,    label: 'Tareas',     kind: 'link', href: '/tareas' },
   cotizador:      { icon: Calculator,     label: 'Cotizar',    kind: 'link', href: '/cotizador' },
-  clientes:       { icon: Users,          label: 'Clientes',   kind: 'link', href: '/clientes' },
+  clientes:       { icon: Users,          label: 'Clientes',   kind: 'link', href: '/empresas?tipo=clientes' },
   pipeline:       { icon: TrendingUp,     label: 'Pipeline',   kind: 'link', href: '/pipeline' },
   cotizaciones:   { icon: FileText,       label: 'Cotiz.',     kind: 'link', href: '/cotizaciones' },
   empresas:       { icon: Building2,      label: 'Empresas',   kind: 'link', href: '/empresas' },

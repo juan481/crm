@@ -80,7 +80,7 @@ export default function DashboardPage() {
               title="Clientes Activos"
               value={data?.activeClients ?? 0}
               icon={<Users size={20} />}
-              href="/clientes"
+              href="/empresas?tipo=clientes"
               index={0}
             />
             {canSeeFinancials && (

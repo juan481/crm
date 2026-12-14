@@ -24,6 +24,7 @@ import { ServicioForm } from '@/components/servicios/servicio-form'
 import { AbonoDebitoBoton } from '@/components/servicios/abono-debito-boton'
 import { PortalAccesoCard } from '@/components/empresas/portal-acceso-card'
 import { EstadoYAlertaPanel, EstadoComercialBadge } from '@/components/empresas/estado-comercial'
+import { EmpresaSeguimiento } from '@/components/empresas/empresa-seguimiento'
 import { ESTADO_LABEL, montoVigente } from '@/lib/servicios-recurrentes'
 import { argentinaDayKey } from '@/lib/timezone'
 import { useAuthStore } from '@/store/auth-store'
@@ -307,6 +308,9 @@ export default function EmpresaDetailPage() {
       {/* Estado comercial (semáforo), alerta interna y todo lo relacionado — Abba, dic. 2026 */}
       <EstadoYAlertaPanel empresa={empresa} canEdit={canSell} />
 
+      {/* Oportunidades, tickets y tareas — lo que antes estaba en la ficha de Cliente */}
+      <EmpresaSeguimiento empresaId={id} />
+
       {/* Empresa info card */}
       <div className="rounded-2xl p-6" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
         <div className="flex items-start gap-4">
@@ -508,7 +512,7 @@ export default function EmpresaDetailPage() {
           <PhoneCall size={12} /> Registrar llamada
         </button>
       </div>
-      <EmpresaNotas ref={notasRef} empresaId={id} empresaNombre={empresa.name} />
+      <div id="notas" className="scroll-mt-4"><EmpresaNotas ref={notasRef} empresaId={id} empresaNombre={empresa.name} /></div>
 
       {/* Cotizaciones / historial */}
       <div id="cotizaciones" className="scroll-mt-4"><EmpresaCotizaciones empresaId={id} /></div>
