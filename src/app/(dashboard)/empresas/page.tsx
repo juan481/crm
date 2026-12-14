@@ -1,5 +1,7 @@
 'use client'
 
+import { ESTADOS_COMERCIALES } from '@/lib/estado-comercial'
+import { EstadoComercialBadge } from '@/components/empresas/estado-comercial'
 import { useRef, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -63,6 +65,7 @@ export default function EmpresasPage() {
   const [filterCiudad,        setFilterCiudad]        = useState('')
   const [tieneWeb,            setTieneWeb]            = useState('')
   const [esProveedorFilter,   setEsProveedorFilter]   = useState('')  // '' | 'si' | 'no'
+  const [estadoFilter,        setEstadoFilter]        = useState('')  // estado comercial | 'ALERTA'
   const [showFilters,         setShowFilters]         = useState(false)
   const [page,                setPage]                = useState(1)
 
@@ -114,10 +117,10 @@ export default function EmpresasPage() {
   const { enabled: exportEnabled } = usePlugin('export-data')
   const [exporting, setExporting] = useState(false)
 
-  const activeFilters = [filterActividadInput, filterCiudadInput, tieneWeb, esProveedorFilter].filter(Boolean).length
+  const activeFilters = [filterActividadInput, filterCiudadInput, tieneWeb, esProveedorFilter, estadoFilter].filter(Boolean).length
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['empresas', search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, page],
+    queryKey: ['empresas', search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, estadoFilter, page],
     queryFn: async () => {
       const p = new URLSearchParams({ page: String(page), limit: '20' })
       if (search.length >= 2)          p.set('search',          search)
@@ -126,6 +129,8 @@ export default function EmpresasPage() {
       if (tieneWeb)                    p.set('tieneWeb',         tieneWeb)
       if (esProveedorFilter === 'si')  p.set('esProveedor',      'true')
       if (esProveedorFilter === 'no')  p.set('esProveedor',      'false')
+      if (estadoFilter === 'ALERTA')   p.set('conAlerta',        '1')
+      else if (estadoFilter)           p.set('estadoComercial',  estadoFilter)
       const res = await fetch(`/api/empresas?${p}`)
       if (!res.ok) throw new Error('Error al cargar empresas')
       return res.json()
@@ -137,7 +142,7 @@ export default function EmpresasPage() {
   // página, los ids seleccionados ya no corresponden a lo que se ve.
   useEffect(() => {
     setSelectedIds(new Set())
-  }, [search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, page])
+  }, [search, filterActividad, filterCiudad, tieneWeb, esProveedorFilter, estadoFilter, page])
 
   // All empresas for merge selects (only loaded when merge modal is open) —
   // endpoint liviano, sólo trae lo que este picker usa (id/name/_count).
@@ -430,6 +435,7 @@ export default function EmpresasPage() {
     setFilterCiudad('')
     setTieneWeb('')
     setEsProveedorFilter('')
+    setEstadoFilter('')
     setPage(1)
   }
 
@@ -567,6 +573,20 @@ export default function EmpresasPage() {
                 <option value="">Todas</option>
                 <option value="si">Sólo proveedores</option>
                 <option value="no">Sin proveedores</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="empresas-estado" className="block text-xs font-medium mb-1" style={{ color: 'var(--color-text-muted)' }}>Estado comercial</label>
+              <select
+                id="empresas-estado"
+                value={estadoFilter}
+                onChange={e => { setEstadoFilter(e.target.value); setPage(1) }}
+                className="w-full appearance-none rounded-xl px-3 py-2 text-sm outline-none transition-all"
+                style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border-strong)', color: 'var(--color-text)' }}
+              >
+                <option value="">Todos</option>
+                {ESTADOS_COMERCIALES.map(es => <option key={es.id} value={es.id}>{es.label}</option>)}
+                <option value="ALERTA">Con alerta interna</option>
               </select>
             </div>
             <div>
@@ -708,6 +728,8 @@ export default function EmpresasPage() {
                         <Building2 size={14} style={{ color: 'var(--color-text-muted)' }} />
                       </div>
                       <span className="font-medium" style={{ color: 'var(--color-text)' }}>{e.name}</span>
+                      <EstadoComercialBadge estado={e.estadoEfectivo} manual={!!e.estadoComercial} />
+                      {e.alertaInterna && <AlertTriangle size={14} className="shrink-0" style={{ color: '#dc2626' }} aria-label={`Alerta interna: ${e.alertaInterna}`} />}
                     </div>
                   </td>
                   <td className="px-4 py-3 hidden md:table-cell" style={{ color: 'var(--color-text-muted)' }}>

@@ -12,6 +12,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { formatCurrency, formatMultiCurrency, scaleByCurrency, primaryCurrencyKey, formatDate } from '@/lib/utils'
 import { usePlugin } from '@/hooks/use-plugin'
 import type { DashboardMetrics } from '@/types'
+import { AlertaVencidas } from '@/components/mi-dia/alerta-vencidas'
 
 // recharts es pesado (una de las librerías más grandes del bundle) y no
 // aporta nada a un primer render con SSR — se carga sólo en el cliente,
@@ -65,6 +66,9 @@ export default function DashboardPage() {
           Resumen de tu negocio en tiempo real
         </p>
       </div>
+
+      {/* Vencidas persistentes (Abba, dic. 2026) — no se ocultan solas. */}
+      <AlertaVencidas />
 
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

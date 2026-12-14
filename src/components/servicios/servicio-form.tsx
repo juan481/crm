@@ -54,6 +54,13 @@ type FormState = {
   numeroAbonado: string
   dealer: string
   modulos: string[]
+  // Promoción / primer cobro / aumentos programados (Abba, dic. 2026)
+  descripcion: string
+  condiciones: string
+  promoMeses: string
+  promoMonto: string
+  fechaPrimerCobro: string
+  tramos: { desde: string; monto: string; nota: string }[]
 }
 
 const EMPTY: FormState = {
@@ -61,6 +68,7 @@ const EMPTY: FormState = {
   medioCobro: '', canalIngreso: 'CRM',
   contratoInicio: '', contratoFin: '', estado: 'ACTIVO',
   serial: '', version: '', puestos: '', notas: '', numeroAbonado: '', dealer: '', modulos: [],
+  descripcion: '', condiciones: '', promoMeses: '', promoMonto: '', fechaPrimerCobro: '', tramos: [],
 }
 
 const MEDIO_COBRO_OPTIONS = [
@@ -108,6 +116,7 @@ export function ServicioForm({ open, onClose, onSaved, servicio, empresaId, empr
   const [moduloInput, setModuloInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [showLicencia, setShowLicencia] = useState(false)
+  const [showPromo, setShowPromo] = useState(false)
   // Alta del abonado de monitoreo → usuario del portal en el mismo paso
   // (Seba, 26/10: "cargo los datos + servicio + número que le asigné en la
   // plataforma, y ahí ya me genera el user del portal").
@@ -206,13 +215,21 @@ export function ServicioForm({ open, onClose, onSaved, servicio, empresaId, empr
         numeroAbonado: servicio.numeroAbonado ?? '',
         dealer: servicio.dealer ?? '',
         modulos: servicio.modulos ?? [],
+        descripcion: servicio.descripcion ?? '',
+        condiciones: servicio.condiciones ?? '',
+        promoMeses: servicio.promoMeses != null ? String(servicio.promoMeses) : '',
+        promoMonto: servicio.promoMonto != null ? String(servicio.promoMonto) : '',
+        fechaPrimerCobro: isoToDateInput(servicio.fechaPrimerCobro ?? null),
+        tramos: (servicio.tramos ?? []).map(t => ({ desde: isoToDateInput(t.desde), monto: String(t.monto), nota: t.nota ?? '' })),
       })
+      setShowPromo(!!(servicio.promoMeses || servicio.fechaPrimerCobro || (servicio.tramos?.length ?? 0) > 0 || servicio.descripcion || servicio.condiciones))
       setTipo(tipoDeServicio(servicio))
       setShowLicencia(!!(servicio.serial || servicio.version || servicio.puestos != null))
     } else {
       setForm({ ...EMPTY, empresaId: empresaId ?? '' })
       setTipo('')
       setShowLicencia(false)
+      setShowPromo(false)
     }
   }, [open, servicio, empresaId])
 
@@ -265,6 +282,12 @@ export function ServicioForm({ open, onClose, onSaved, servicio, empresaId, empr
         contratoFin: form.contratoFin || null,
         estado: form.estado,
         notas: form.notas.trim() || null,
+        descripcion: form.descripcion.trim() || null,
+        condiciones: form.condiciones.trim() || null,
+        promoMeses: form.promoMeses === '' ? null : Number(form.promoMeses),
+        promoMonto: form.promoMonto === '' ? null : Number(form.promoMonto),
+        fechaPrimerCobro: form.fechaPrimerCobro || null,
+        tramos: form.tramos.filter(t => t.desde && Number(t.monto) > 0).map(t => ({ desde: t.desde, monto: Number(t.monto), nota: t.nota.trim() || null })),
       }
       const puestos = form.puestos === '' ? null : Number(form.puestos)
       // Lo que no aplica a un tipo se manda vacío — si un abono cambia de
@@ -526,6 +549,45 @@ export function ServicioForm({ open, onClose, onSaved, servicio, empresaId, empr
             )}
 
             <Textarea label="Notas (opcional)" rows={2} value={form.notas} onChange={e => set('notas', e.target.value)} />
+
+            {/* ── Promoción, primer cobro y aumentos programados (Abba, dic. 2026) ── */}
+            <button type="button" onClick={() => setShowPromo(s => !s)} className="text-xs text-[var(--color-primary)] hover:underline text-left">
+              {showPromo ? '− Ocultar' : '+ Agregar'} promoción, primer cobro diferido o aumentos programados
+            </button>
+            {showPromo && (
+              <div className="space-y-3 rounded-xl p-3" style={{ border: '1px solid var(--color-border)' }}>
+                <Textarea label="Descripción del servicio (opcional)" rows={2} value={form.descripcion} onChange={e => set('descripcion', e.target.value)} />
+                <Textarea label="Condiciones comerciales (opcional)" rows={2} value={form.condiciones} onChange={e => set('condiciones', e.target.value)} />
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <Input label="Meses de promoción" type="number" min="0" max="36" value={form.promoMeses} onChange={e => set('promoMeses', e.target.value)}
+                    hint="Desde el inicio de contrato" />
+                  <Input label="Precio en promoción" type="number" min="0" step="0.01" value={form.promoMonto} onChange={e => set('promoMonto', e.target.value)}
+                    hint="Vacío o 0 = bonificado (no se factura)" />
+                  <Input label="Primer cobro" type="date" value={form.fechaPrimerCobro} onChange={e => set('fechaPrimerCobro', e.target.value)}
+                    hint="Antes de ese mes no se factura" />
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-[var(--color-text-muted)]">Aumentos programados</p>
+                  {form.tramos.map((t, i) => (
+                    <div key={i} className="grid grid-cols-[1fr_1fr_2fr_auto] gap-2 items-end">
+                      <Input label={i === 0 ? 'Desde' : undefined} aria-label="Desde" type="date" value={t.desde}
+                        onChange={e => set('tramos', form.tramos.map((x, j) => j === i ? { ...x, desde: e.target.value } : x))} />
+                      <Input label={i === 0 ? 'Nuevo precio' : undefined} aria-label="Nuevo precio" type="number" min="0" step="0.01" value={t.monto}
+                        onChange={e => set('tramos', form.tramos.map((x, j) => j === i ? { ...x, monto: e.target.value } : x))} />
+                      <Input label={i === 0 ? 'Nota (opcional)' : undefined} aria-label="Nota" value={t.nota} placeholder="Ej.: aumento marzo"
+                        onChange={e => set('tramos', form.tramos.map((x, j) => j === i ? { ...x, nota: e.target.value } : x))} />
+                      <button type="button" onClick={() => set('tramos', form.tramos.filter((_, j) => j !== i))}
+                        className="text-xs px-2 py-2 text-[var(--color-text-muted)] hover:text-red-600" aria-label="Quitar aumento">Quitar</button>
+                    </div>
+                  ))}
+                  <button type="button" onClick={() => set('tramos', [...form.tramos, { desde: '', monto: '', nota: '' }])}
+                    className="text-xs text-[var(--color-primary)] hover:underline">+ Agregar aumento</button>
+                </div>
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  La facturación automática toma el precio de cada mes: primero el primer cobro, después la promoción y, terminada, el último aumento que ya haya empezado (o el monto del servicio).
+                </p>
+              </div>
+            )}
 
             {/* Usuario del portal con el mismo abonado del Ultra — sólo si
                 todavía no existe uno con ese número. */}

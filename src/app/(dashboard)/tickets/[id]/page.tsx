@@ -18,6 +18,7 @@ import { UserMultiSelect } from '@/components/ui/user-multi-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { timeAgo, formatDate } from '@/lib/utils'
 import { useAuthStore } from '@/store/auth-store'
+import { TicketDerivaciones } from '@/components/tickets/ticket-derivaciones'
 import type { Ticket, TicketMessage, TaskPriority, TicketStatus, TicketCategory } from '@/types'
 import toast from 'react-hot-toast'
 
@@ -500,6 +501,9 @@ export default function TicketDetailPage() {
               {creatingFollowUp ? 'Creando...' : 'Crear tarea de seguimiento'}
             </button>
           </div>
+
+          {/* Sector y derivaciones internas (Abba, dic. 2026) */}
+          <TicketDerivaciones ticketId={id} areaOrigen={data.areaOrigen} areaDestino={data.areaDestino} users={users} />
 
           {/* Info */}
           <div className="surface rounded-2xl p-4 space-y-2.5">

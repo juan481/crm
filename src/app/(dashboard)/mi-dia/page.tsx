@@ -21,6 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAuthStore } from '@/store/auth-store'
 import { formatDate } from '@/lib/utils'
 import { argentinaDayKey } from '@/lib/timezone'
+import { CentroDelDia } from '@/components/mi-dia/centro-del-dia'
 import { MODALIDADES_FICHAJE, findOpenBlockClient, fetchTurnosParaFichaje } from '@/lib/asistencia-turnos'
 import { invalidateFichaje } from '@/lib/asistencia-query-keys'
 import { getPositionSafe } from '@/lib/geolocation'
@@ -249,7 +250,7 @@ export default function MiDiaPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: newStatus }),
     })
-    if (res.ok) qc.invalidateQueries({ queryKey: ['my-tasks'] })
+    if (res.ok) { qc.invalidateQueries({ queryKey: ['my-tasks'] }); qc.invalidateQueries({ queryKey: ['mi-dia-resumen'] }) }
     else toast.error('Error al actualizar')
   }
 
@@ -293,28 +294,12 @@ export default function MiDiaPage() {
       <div>
         <p className="text-xs font-semibold uppercase tracking-widest text-[var(--color-text-subtle)] capitalize mb-1">{dayName}</p>
         <h1 className="text-2xl font-bold text-[var(--color-text)]">{greeting()}, {user?.name?.split(' ')[0]}</h1>
-        <p className="text-sm text-[var(--color-text-muted)] mt-0.5">{dayFull} · Tu agenda de hoy</p>
+        <p className="text-sm text-[var(--color-text-muted)] mt-0.5">{dayFull} · Tu centro de gestión diaria</p>
       </div>
 
-      {/* ── Stats rápidos ────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: 'Tareas',    value: pendingCount,      color: 'text-blue-400',   bg: 'bg-blue-500/10',   icon: <CheckSquare size={16} /> },
-          { label: 'Urgentes',  value: urgentCount,       color: 'text-red-400',    bg: 'bg-red-500/10',    icon: <AlertCircle size={16} /> },
-          { label: 'Tickets',   value: tickets.length,    color: 'text-amber-400',  bg: 'bg-amber-500/10',  icon: <Headphones size={16} /> },
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="list-appear surface rounded-2xl p-4 flex flex-col items-center text-center gap-1.5"
-          >
-            <div className={`w-8 h-8 rounded-xl ${stat.bg} ${stat.color} flex items-center justify-center`}>
-              {stat.icon}
-            </div>
-            <p className="text-xl font-bold text-[var(--color-text)]">{stat.value}</p>
-            <p className="text-[10px] text-[var(--color-text-muted)]">{stat.label}</p>
-          </div>
-        ))}
-      </div>
+      {/* ── Centro del día: indicadores, vencidas, calendario y equipo ─────
+          (pedido de Abba, dic. 2026 — reemplaza los 3 contadores sueltos). */}
+      <CentroDelDia esComercial={['SUPER_ADMIN', 'ADMIN', 'SELLER'].includes(user?.role ?? '')} />
 
       {/* ── Check-in widget ──────────────────────────────────────────────── */}
       {/* Bug real encontrado en auditoría: mientras `asistenciaHoy` y

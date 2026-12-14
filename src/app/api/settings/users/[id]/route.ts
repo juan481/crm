@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, canAccess } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { prisma } from '@/lib/db'
+import { esArea } from '@/lib/areas'
+import { puedeConfigurarEquipo } from '@/lib/equipo'
 
 interface Params { params: { id: string } }
 
@@ -26,7 +28,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       return NextResponse.json({ error: 'No podés modificar una cuenta de rango mayor al tuyo' }, { status: 403 })
     }
 
-    const { status, role, forcePasswordChange, newPassword, verTodoPipeline } = await req.json()
+    const { status, role, forcePasswordChange, newPassword, verTodoPipeline, area, supervisorId } = await req.json()
 
     // Sin esto, el ÚNICO SUPER_ADMIN activo de la org podía bajarse su
     // propio rango o suspenderse a sí mismo (DELETE ya bloqueaba
@@ -59,6 +61,32 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // no hace falta restringir el PATCH a ese rol — guardarlo en cualquier
     // otro rol es inofensivo, simplemente no se lee.
     if (verTodoPipeline !== undefined) updateData.verTodoPipeline = verTodoPipeline === true
+    // Sector y supervisor (Abba, dic. 2026) — deciden de quién ve la
+    // actividad cada gerente; sólo la dirección (Super Admin) los cambia.
+    if (area !== undefined || supervisorId !== undefined) {
+      if (!puedeConfigurarEquipo(payload.role)) {
+        return NextResponse.json({ error: 'Sólo un Super Admin asigna sector y supervisor' }, { status: 403 })
+      }
+      if (area !== undefined) {
+        if (area !== null && area !== '' && !esArea(area)) return NextResponse.json({ error: 'Sector inválido' }, { status: 400 })
+        updateData.area = area || null
+      }
+      if (supervisorId !== undefined) {
+        if (supervisorId) {
+          if (supervisorId === target.id) return NextResponse.json({ error: 'Una persona no puede supervisarse a sí misma' }, { status: 400 })
+          const sup = await prisma.user.findFirst({ where: { id: supervisorId, organizationId: payload.orgId }, select: { id: true, supervisorId: true } })
+          if (!sup) return NextResponse.json({ error: 'Supervisor no encontrado' }, { status: 400 })
+          // Evitar ciclos: el nuevo supervisor no puede estar a cargo del target.
+          let cursor: string | null = sup.supervisorId
+          for (let i = 0; cursor && i < 10; i++) {
+            if (cursor === target.id) return NextResponse.json({ error: 'Eso armaría un ciclo: el supervisor elegido depende de esta persona' }, { status: 400 })
+            const next: { supervisorId: string | null } | null = await prisma.user.findUnique({ where: { id: cursor }, select: { supervisorId: true } })
+            cursor = next?.supervisorId ?? null
+          }
+        }
+        updateData.supervisorId = supervisorId || null
+      }
+    }
     if (newPassword) {
       if (newPassword.length < 8) {
         return NextResponse.json({ error: 'Mínimo 8 caracteres' }, { status: 400 })
@@ -77,7 +105,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const user = await prisma.user.update({
       where: { id: params.id },
       data: updateData,
-      select: { id: true, email: true, name: true, role: true, status: true, forcePasswordChange: true, verTodoPipeline: true },
+      select: { id: true, email: true, name: true, role: true, status: true, forcePasswordChange: true, verTodoPipeline: true, area: true, supervisorId: true },
     })
 
     return NextResponse.json({ data: user })

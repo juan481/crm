@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, canAccess } from '@/lib/auth'
 import { prisma } from '@/lib/db'
+import { ETAPAS_ABIERTAS, esEstadoComercial, estadoComercialEfectivo } from '@/lib/estado-comercial'
 import { relinkContactos } from '@/lib/directorio-link'
 import { roleHasModule } from '@/lib/module-access'
 import { requestOrDelete } from '@/lib/deletion-requests'
@@ -42,15 +43,40 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         },
         serviciosRecurrentes: {
           orderBy: [{ estado: 'asc' }, { createdAt: 'desc' }],
+          include: { tramos: { select: { id: true, desde: true, monto: true, nota: true }, orderBy: { desde: 'asc' } } },
         },
       },
     })
 
     if (!empresa) return NextResponse.json({ error: 'Empresa no encontrada' }, { status: 404 })
 
+    // Ficha única (Abba, dic. 2026): todo lo relacionado de un vistazo, con
+    // links a cada módulo. Sólo conteos + lo último — el detalle vive en
+    // cada pantalla.
+    const scope = { organizationId: payload.orgId, empresaId: params.id }
+    const [dealsAbiertos, cotizaciones, ticketsAbiertos, facturasPend, tareasPend, ultimasCot] = await Promise.all([
+      db.deal.findMany({ where: { ...scope, stage: { in: ETAPAS_ABIERTAS } }, select: { id: true, title: true, stage: true, amount: true, currency: true }, orderBy: { updatedAt: 'desc' }, take: 5 }),
+      db.cotizacion.count({ where: scope }),
+      db.ticket.count({ where: { ...scope, status: { in: ['ABIERTO', 'EN_PROCESO', 'ESPERANDO'] } } }),
+      db.invoice.findMany({ where: { ...scope, status: { in: ['PENDING', 'OVERDUE'] } }, select: { amount: true, currency: true } }),
+      db.task.count({ where: { ...scope, status: { in: ['PENDIENTE', 'EN_CURSO'] } } }),
+      db.cotizacion.findMany({ where: scope, select: { id: true, ref: true, total: true, currency: true, status: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 3 }),
+    ])
+    const resumen = {
+      dealsAbiertos,
+      cotizaciones,
+      ultimasCotizaciones: ultimasCot.map((c: any) => ({ ...c, createdAt: c.createdAt.toISOString() })),
+      ticketsAbiertos,
+      facturasPendientes: facturasPend.length,
+      saldoPendiente: facturasPend.reduce((m: Record<string, number>, f: any) => { m[f.currency || 'ARS'] = (m[f.currency || 'ARS'] ?? 0) + (f.amount || 0); return m }, {}),
+      tareasPendientes: tareasPend,
+    }
+
     return NextResponse.json({
       data: {
         ...empresa,
+        resumen,
+        estadoEfectivo: estadoComercialEfectivo({ estadoComercial: empresa.estadoComercial, isCliente: empresa.isCliente, dealsAbiertos: dealsAbiertos.length }),
         clienteDesde: empresa.clienteDesde?.toISOString() ?? null,
         createdAt:    empresa.createdAt.toISOString(),
         updatedAt:    empresa.updatedAt.toISOString(),
@@ -170,6 +196,47 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   } catch (error) {
     console.error('[EMPRESA PUT]', error)
     return NextResponse.json({ error: 'Error al actualizar empresa' }, { status: 500 })
+  }
+}
+
+// Estado comercial (semáforo) y alerta interna — cambio puntual desde la
+// ficha, sin pasar por el formulario completo de edición. Mismos permisos
+// que editar la empresa. estadoComercial null = volver al automático.
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const payload = await getCurrentUser()
+    if (!payload) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    if (
+      !canAccess(payload.role, 'SELLER') &&
+      !(await roleHasModule(payload.orgId, payload.role, 'clientes')) &&
+      !(await roleHasModule(payload.orgId, payload.role, 'empresas'))
+    ) {
+      return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
+    }
+
+    const body = await req.json().catch(() => ({}))
+    const db = prisma as any
+    const exists = await db.empresa.findFirst({ where: { id: params.id, organizationId: payload.orgId }, select: { id: true } })
+    if (!exists) return NextResponse.json({ error: 'Empresa no encontrada' }, { status: 404 })
+
+    const data: Record<string, unknown> = {}
+    if (body.estadoComercial !== undefined) {
+      if (body.estadoComercial !== null && !esEstadoComercial(body.estadoComercial)) {
+        return NextResponse.json({ error: 'Estado comercial inválido' }, { status: 400 })
+      }
+      data.estadoComercial = body.estadoComercial
+    }
+    if (body.alertaInterna !== undefined) {
+      const txt = typeof body.alertaInterna === 'string' ? body.alertaInterna.trim().slice(0, 1000) : ''
+      data.alertaInterna = txt || null
+    }
+    if (Object.keys(data).length === 0) return NextResponse.json({ error: 'Nada para actualizar' }, { status: 400 })
+
+    const empresa = await db.empresa.update({ where: { id: params.id }, data, select: { id: true, estadoComercial: true, alertaInterna: true } })
+    return NextResponse.json({ data: empresa })
+  } catch (error) {
+    console.error('[EMPRESA PATCH]', error)
+    return NextResponse.json({ error: 'Error interno' }, { status: 500 })
   }
 }
 

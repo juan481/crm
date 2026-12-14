@@ -23,7 +23,9 @@ import { EmpresaCotizaciones } from '@/components/directorio/empresa-cotizacione
 import { ServicioForm } from '@/components/servicios/servicio-form'
 import { AbonoDebitoBoton } from '@/components/servicios/abono-debito-boton'
 import { PortalAccesoCard } from '@/components/empresas/portal-acceso-card'
-import { ESTADO_LABEL } from '@/lib/servicios-recurrentes'
+import { EstadoYAlertaPanel, EstadoComercialBadge } from '@/components/empresas/estado-comercial'
+import { ESTADO_LABEL, montoVigente } from '@/lib/servicios-recurrentes'
+import { argentinaDayKey } from '@/lib/timezone'
 import { useAuthStore } from '@/store/auth-store'
 import { useModuleAccess } from '@/hooks/use-module-access'
 import type { DirectorioContacto, Empresa, ServicioRecurrente } from '@/types'
@@ -302,6 +304,9 @@ export default function EmpresaDetailPage() {
       </div>
       {cuentaOpen && <CuentaCorrienteModal empresaId={id} onClose={() => setCuentaOpen(false)} />}
 
+      {/* Estado comercial (semáforo), alerta interna y todo lo relacionado — Abba, dic. 2026 */}
+      <EstadoYAlertaPanel empresa={empresa} canEdit={canSell} />
+
       {/* Empresa info card */}
       <div className="rounded-2xl p-6" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
         <div className="flex items-start gap-4">
@@ -318,6 +323,7 @@ export default function EmpresaDetailPage() {
                   <UserCheck size={11} /> Cliente
                 </span>
               )}
+              <EstadoComercialBadge estado={empresa.estadoEfectivo} manual={!!empresa.estadoComercial} />
             </div>
             {empresa.activity && (
               <p className="text-sm flex items-center gap-1.5 mb-3" style={{ color: 'var(--color-text-muted)' }}>
@@ -404,6 +410,18 @@ export default function EmpresaDetailPage() {
                         {s.contratoFin ? ` · hasta ${new Date(s.contratoFin).toLocaleDateString('es-AR')}` : ''}
                         {s.canalIngreso && s.canalIngreso !== 'CRM' ? ` · ${s.canalIngreso}` : ''}
                       </p>
+                      {(() => {
+                        // Promoción / primer cobro / aumento programado (Abba, dic. 2026)
+                        const v = montoVigente(s as any, new Date(`${argentinaDayKey()}T00:00:00.000Z`))
+                        if (v.motivo === 'BASE' && !(s.tramos?.length)) return null
+                        const proximo = (s.tramos ?? []).find(t => t.desde.slice(0, 7) > argentinaDayKey().slice(0, 7))
+                        return (
+                          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                            Este mes: <strong style={{ color: 'var(--color-text)' }}>{v.monto > 0 ? formatCurrency(v.monto, s.moneda) : 'no se factura'}</strong> · {v.detalle}
+                            {proximo && <> · aumento a {formatCurrency(proximo.monto, s.moneda)} desde {new Date(proximo.desde).toLocaleDateString('es-AR', { month: 'short', year: 'numeric', timeZone: 'UTC' })}</>}
+                          </p>
+                        )
+                      })()}
                       {s.estado !== 'BAJA' && (
                         <AbonoDebitoBoton
                           abonoId={s.id}
@@ -493,7 +511,7 @@ export default function EmpresaDetailPage() {
       <EmpresaNotas ref={notasRef} empresaId={id} empresaNombre={empresa.name} />
 
       {/* Cotizaciones / historial */}
-      <EmpresaCotizaciones empresaId={id} />
+      <div id="cotizaciones" className="scroll-mt-4"><EmpresaCotizaciones empresaId={id} /></div>
 
       {/* Contactos section */}
       <div>

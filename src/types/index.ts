@@ -52,6 +52,9 @@ export interface User {
   // Sólo tiene efecto real en role === 'SELLER' — ver el pipeline entero de
   // la org en vez de sólo los deals propios (Configuración → Usuarios).
   verTodoPipeline?: boolean
+  // Sector y supervisor (jerarquía de Abba, dic. 2026) — ver src/lib/equipo.ts.
+  area?: string | null
+  supervisorId?: string | null
   avatarUrl: string | null
   organizationId: string
   organization?: Organization
@@ -658,6 +661,9 @@ export interface TaskComment {
 export interface Ticket {
   id: string
   number: number
+  // Sector (derivaciones internas — Abba, dic. 2026)
+  areaOrigen?: string | null
+  areaDestino?: string | null
   title: string
   description: string
   status: TicketStatus
@@ -731,9 +737,22 @@ export interface Empresa {
   organizationId: string
   createdAt: string
   updatedAt: string
-  _count?: { contactos: number }
+  _count?: { contactos: number; deals?: number }
   contactos?: DirectorioContacto[]
   serviciosRecurrentes?: ServicioRecurrente[]
+  // Estado comercial (semáforo) y alerta interna — Abba, dic. 2026.
+  estadoComercial?: string | null
+  estadoEfectivo?: string
+  alertaInterna?: string | null
+  resumen?: {
+    dealsAbiertos: { id: string; title: string; stage: string; amount: number; currency: string }[]
+    cotizaciones: number
+    ultimasCotizaciones: { id: string; ref: string; total: number; currency: string; status: string; createdAt: string }[]
+    ticketsAbiertos: number
+    facturasPendientes: number
+    saldoPendiente: Record<string, number>
+    tareasPendientes: number
+  }
 }
 
 export interface ServicioRecurrente {
@@ -758,6 +777,14 @@ export interface ServicioRecurrente {
   version: string | null
   puestos: number | null
   notas: string | null
+  // Promoción, primer cobro y aumentos programados (Abba, dic. 2026)
+  descripcion?: string | null
+  condiciones?: string | null
+  promoMeses?: number | null
+  promoMonto?: number | null
+  fechaPrimerCobro?: string | null
+  tramos?: { id?: string; desde: string; monto: number; nota: string | null }[]
+  montoHoy?: { monto: number; motivo: string; detalle: string }
   // N° de abonado en el software de monitoreo (Ultra)
   numeroAbonado: string | null
   // Licencia SaaS: código de Dealer (ABC123) y módulos/aplicaciones

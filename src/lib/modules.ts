@@ -27,6 +27,11 @@ export interface ModuleDefinition {
 export const MODULE_DEFINITIONS: ModuleDefinition[] = [
   { id: 'dashboard',      label: 'Dashboard',       defaultRoles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'],                          minRole: 'SELLER' },
   { id: 'mi-dia',         label: 'Mi Día',          defaultRoles: ['TECHNICIAN'],                                              minRole: 'TECHNICIAN' },
+  // Reportes de productividad (Abba, dic. 2026) — histórico del reporte
+  // diario. Cada uno ve sólo a quien tiene a cargo (src/lib/equipo.ts), así
+  // que habilitarlo a un rol no expone la actividad de otros. Default:
+  // dirección y gerentes (ADMIN); piso SELLER para un supervisor de ventas.
+  { id: 'reportes',       label: 'Reportes',        defaultRoles: ['SUPER_ADMIN', 'ADMIN'],                                    minRole: 'SELLER' },
   // Piso bajado a TECHNICIAN para que un Super Admin pueda activarle
   // Clientes a un Técnico puntual desde Permisos (pedido de Abba, caso
   // Kevin) — el default sigue siendo Vendedor+, ningún Técnico lo ve hasta

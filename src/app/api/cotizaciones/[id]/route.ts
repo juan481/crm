@@ -3,6 +3,8 @@ import { getCurrentUser, canAccess } from '@/lib/auth'
 import { roleHasModule } from '@/lib/module-access'
 import { prisma } from '@/lib/db'
 import { isOrgEmailConfigured } from '@/lib/email'
+import { ajustarPipelineAlBorrarCotizacion } from '@/lib/cotizacion-pipeline'
+import { esEmpresaPropia, buscarEmpresaPorNombre } from '@/lib/cotizacion-destinatario'
 
 export const dynamic = 'force-dynamic'
 
@@ -101,16 +103,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if ((typeof empresaId === 'string' && empresaId) || (typeof crearEmpresa === 'string' && crearEmpresa.trim())) {
       const facturada = await db.invoice.findFirst({ where: { organizationId: payload.orgId, cotizacionId: existing.id }, select: { id: true } })
       if (facturada) return NextResponse.json({ error: 'La cotización ya está facturada — no se puede cambiar el cliente' }, { status: 400 })
+      const org = await db.organization.findUnique({ where: { id: payload.orgId }, select: { name: true, crmName: true } })
       if (typeof empresaId === 'string' && empresaId) {
-        const emp = await db.empresa.findFirst({ where: { id: empresaId, organizationId: payload.orgId }, select: { id: true } })
+        const emp = await db.empresa.findFirst({ where: { id: empresaId, organizationId: payload.orgId }, select: { id: true, name: true } })
         if (!emp) return NextResponse.json({ error: 'Empresa no encontrada' }, { status: 400 })
+        if (org && esEmpresaPropia(emp.name, org)) return NextResponse.json({ error: `No se puede asignar la cotización a ${emp.name} — elegí el cliente real` }, { status: 400 })
         resolvedEmpresaId = emp.id
       } else {
         const nombre = String(crearEmpresa).trim().slice(0, 200)
-        const ya = await db.empresa.findFirst({
-          where: { organizationId: payload.orgId, name: { equals: nombre, mode: 'insensitive' } },
-          select: { id: true },
-        })
+        if (org && esEmpresaPropia(nombre, org)) return NextResponse.json({ error: 'No se puede asignar la cotización a la propia empresa — cargá el cliente real' }, { status: 400 })
+        // Mismo nombre con otra grafía ("OCRL International SRL" / "Ocrl
+        // International S.R.L.") = misma empresa, no un duplicado.
+        const ya = await buscarEmpresaPorNombre(db, payload.orgId, nombre)
         resolvedEmpresaId = ya?.id ?? (await db.empresa.create({
           data: { organizationId: payload.orgId, name: nombre, ownerId: existing.userId },
           select: { id: true },
@@ -235,7 +239,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     const db = prisma as any
     const existing = await db.cotizacion.findFirst({
       where: { id: params.id, organizationId: payload.orgId },
-      select: { id: true },
+      select: { id: true, ref: true, dealId: true, finalTotal: true, currency: true },
     })
     if (!existing) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })
 
@@ -244,8 +248,19 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     const factura = await db.invoice.findFirst({ where: { organizationId: payload.orgId, cotizacionId: params.id }, select: { id: true } })
     if (factura) return NextResponse.json({ error: 'Esta cotización ya tiene una factura emitida — no se puede borrar.' }, { status: 409 })
 
-    await db.cotizacion.delete({ where: { id: params.id } })
-    return NextResponse.json({ message: 'Cotización borrada' })
+    // La oportunidad que dependía de esta cotización deja de proyectar un
+    // monto que ya no existe (ver ajustarPipelineAlBorrarCotizacion).
+    const efecto = await db.$transaction(async (tx: any) => {
+      const e = await ajustarPipelineAlBorrarCotizacion(tx, existing, payload.orgId)
+      await tx.cotizacion.delete({ where: { id: params.id } })
+      return e
+    })
+    const message =
+      efecto.tipo === 'deal_borrado' ? 'Cotización borrada — también se quitó del Pipeline la oportunidad que había generado'
+      : efecto.tipo === 'monto_actualizado' ? `Cotización borrada — la oportunidad ahora toma el monto de ${efecto.ref}`
+      : efecto.tipo === 'deal_sin_cotizaciones' ? 'Cotización borrada — la oportunidad vinculada quedó sin cotizaciones: revisala en Pipeline'
+      : 'Cotización borrada'
+    return NextResponse.json({ message, pipeline: efecto })
   } catch (error) {
     console.error('[COTIZACION DELETE]', error)
     return NextResponse.json({ error: 'Error al borrar' }, { status: 500 })

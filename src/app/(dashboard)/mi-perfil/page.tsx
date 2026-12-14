@@ -12,7 +12,7 @@ import toast from 'react-hot-toast'
 
 export default function MiPerfilPage() {
   const { user, setUser } = useAuthStore()
-  const { darkMode, toggleDarkMode, vertical } = useThemeStore()
+  const { darkMode, toggleDarkMode, textoGrande, toggleTextoGrande, vertical } = useThemeStore()
 
   const [name, setName] = useState(user?.name ?? '')
   const [savingName, setSavingName] = useState(false)
@@ -192,6 +192,15 @@ export default function MiPerfilPage() {
         </div>
         <Button type="button" variant="secondary" onClick={toggleDarkMode}>
           Cambiar a {darkMode ? 'claro' : 'oscuro'}
+        </Button>
+      </div>
+      <div className="surface rounded-2xl p-6 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--color-text)]">Texto grande</h2>
+          <p className="text-xs text-[var(--color-text-muted)]">Agranda letras, botones y menú en este dispositivo, sin cambiar el diseño.</p>
+        </div>
+        <Button type="button" variant="secondary" onClick={toggleTextoGrande} aria-pressed={textoGrande}>
+          {textoGrande ? 'Volver al tamaño normal' : 'Activar texto grande'}
         </Button>
       </div>
     </div>

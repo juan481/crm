@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db'
 import { argentinaDayStart, dateOnlyArgentina } from '@/lib/timezone'
-import { abonoFacturaEsteMes, clampDiaVencimiento } from '@/lib/servicios-recurrentes'
+import { abonoFacturaEsteMes, clampDiaVencimiento, montoVigente } from '@/lib/servicios-recurrentes'
 import { getPluginConfig } from '@/lib/plugins'
 
 function cfgTrue(v: unknown): boolean {
@@ -45,6 +45,8 @@ export interface BillAbonosResult {
   items: BillAbonosItem[]
   skippedYaFacturado: number
   skippedEmpresaNoCliente: number
+  /** Abonos en promoción bonificada o antes de su primer cobro (Abba, dic. 2026). */
+  skippedPromo?: number
 }
 
 export async function billAbonosForOrg(
@@ -76,6 +78,9 @@ export async function billAbonosForOrg(
     select: {
       id: true, nombre: true, monto: true, moneda: true, ciclo: true, estado: true,
       diaVencimiento: true, contratoInicio: true, contratoFin: true, createdAt: true, subStatus: true, medioCobro: true,
+      // Promoción / primer cobro / aumentos programados (Abba, dic. 2026).
+      promoMeses: true, promoMonto: true, fechaPrimerCobro: true,
+      tramos: { select: { desde: true, monto: true, nota: true } },
       empresa: { select: { id: true, name: true, isCliente: true } },
     },
   })
@@ -110,13 +115,19 @@ export async function billAbonosForOrg(
     if (yaFacturado.has(a.id)) { result.skippedYaFacturado++; continue }
     if (!a.empresa?.isCliente) { result.skippedEmpresaNoCliente++; continue }
 
+    // Precio de ESTE mes: promoción, bonificación, primer cobro diferido o
+    // aumento programado. 0 = este mes no se factura (bonificado / todavía
+    // no empezó a cobrarse).
+    const vigente = montoVigente(a as any, argToday)
+    if (!(vigente.monto > 0)) { result.skippedPromo = (result.skippedPromo ?? 0) + 1; continue }
+
     const dueDate = dateOnlyArgentina(y, dueMonthIdx, clampDiaVencimiento(a.diaVencimiento))
-    const concepto = `${a.nombre} — ${monthLabel}`
+    const concepto = `${a.nombre} — ${monthLabel}${vigente.motivo === 'PROMO' ? ' (promoción)' : ''}`
     toCreate.push({
       empresaId: a.empresa.id,
       organizationId: orgId,
       servicioRecurrenteId: a.id,
-      amount: a.monto,
+      amount: vigente.monto,
       currency: a.moneda || 'USD',
       description: concepto,
       dueDate,
@@ -125,7 +136,7 @@ export async function billAbonosForOrg(
       paymentProvider: a.medioCobro || null,
     })
     result.items.push({
-      abonoId: a.id, empresa: a.empresa.name, concepto, amount: a.monto, currency: a.moneda || 'USD',
+      abonoId: a.id, empresa: a.empresa.name, concepto, amount: vigente.monto, currency: a.moneda || 'USD',
     })
   }
 

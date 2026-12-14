@@ -195,3 +195,64 @@ export function normalizarModulos(v: unknown): string[] {
   }
   return out.slice(0, 40)
 }
+
+// ── Promociones y aumentos programados (Abba, dic. 2026) ───────────────────
+// Ej. del pedido: monitoreo 24 h a $34.990, 3 meses bonificados (paga desde
+// el 4°), aumento programado a $39.990 desde marzo. Todo por MES calendario
+// (igual que abonoFacturaEsteMes). Orden de prioridad:
+//   1. Antes del mes de fechaPrimerCobro → no se cobra.
+//   2. Dentro de los primeros promoMeses (desde contratoInicio, o el alta) →
+//      promoMonto (null/0 = bonificado, no se factura).
+//   3. El último tramo cuyo `desde` ya llegó → su monto.
+//   4. Si no, el monto del servicio.
+// Para Mercado Pago (débito automático) esto se traduce en un PUT al
+// preapproval cuando cambia el monto — se hace cuando ABBA active su cuenta.
+
+export interface PrecioShape {
+  monto: number
+  contratoInicio?: Date | string | null
+  createdAt?: Date | string | null
+  promoMeses?: number | null
+  promoMonto?: number | null
+  fechaPrimerCobro?: Date | string | null
+  tramos?: { desde: Date | string; monto: number; nota?: string | null }[]
+}
+
+export type MotivoMonto = 'ANTES_PRIMER_COBRO' | 'PROMO' | 'TRAMO' | 'BASE'
+
+function ymDe(d: Date): number { return d.getUTCFullYear() * 12 + d.getUTCMonth() }
+
+export function montoVigente(abono: PrecioShape, argToday: Date): { monto: number; motivo: MotivoMonto; detalle: string } {
+  const ym = ymDe(argToday)
+  const primerCobro = toDate(abono.fechaPrimerCobro)
+  if (primerCobro && ym < ymDe(primerCobro)) {
+    return { monto: 0, motivo: 'ANTES_PRIMER_COBRO', detalle: `Empieza a cobrarse en ${primerCobro.toISOString().slice(0, 7)}` }
+  }
+  const inicio = toDate(abono.contratoInicio) ?? toDate(abono.createdAt)
+  if (abono.promoMeses && abono.promoMeses > 0 && inicio && ym - ymDe(inicio) < abono.promoMeses) {
+    const m = abono.promoMonto ?? 0
+    const mes = ym - ymDe(inicio) + 1
+    return { monto: m, motivo: 'PROMO', detalle: m > 0 ? `Promoción (mes ${mes} de ${abono.promoMeses})` : `Bonificado (mes ${mes} de ${abono.promoMeses})` }
+  }
+  const tramo = (abono.tramos ?? [])
+    .map(t => ({ ...t, d: toDate(t.desde) }))
+    .filter((t): t is typeof t & { d: Date } => !!t.d && ymDe(t.d) <= ym)
+    .sort((a, b) => b.d.getTime() - a.d.getTime())[0]
+  if (tramo) return { monto: tramo.monto, motivo: 'TRAMO', detalle: tramo.nota || `Precio desde ${tramo.d.toISOString().slice(0, 7)}` }
+  return { monto: abono.monto, motivo: 'BASE', detalle: 'Precio del servicio' }
+}
+
+/** Tramos válidos desde el body de la API: [{ desde: 'YYYY-MM-DD', monto, nota? }]. */
+export function normalizarTramos(raw: unknown): { desde: Date; monto: number; nota: string | null }[] | null {
+  if (!Array.isArray(raw)) return null
+  const out: { desde: Date; monto: number; nota: string | null }[] = []
+  for (const t of raw.slice(0, 24)) {
+    if (!t || typeof t !== 'object') continue
+    const desdeStr = typeof (t as any).desde === 'string' ? (t as any).desde.slice(0, 10) : ''
+    const monto = Number((t as any).monto)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desdeStr) || !Number.isFinite(monto) || monto <= 0) continue
+    const nota = typeof (t as any).nota === 'string' ? (t as any).nota.trim().slice(0, 200) || null : null
+    out.push({ desde: new Date(`${desdeStr}T00:00:00.000Z`), monto, nota })
+  }
+  return out.sort((a, b) => a.desde.getTime() - b.desde.getTime())
+}

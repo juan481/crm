@@ -3,6 +3,7 @@ import { getCurrentUser, canAccess } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { relinkContactos } from '@/lib/directorio-link'
 import { roleHasModule } from '@/lib/module-access'
+import { ETAPAS_ABIERTAS, esEstadoComercial, estadoComercialEfectivo } from '@/lib/estado-comercial'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +24,11 @@ const SELECT = {
   tipoCliente: true, cuit: true, condicionIva: true, formaPagoHabitual: true,
   esProveedor: true, cbu: true, alias: true,
   createdAt: true, updatedAt: true,
-  _count: { select: { contactos: true } },
+  // Estado comercial con semáforo + alerta interna (Abba, dic. 2026). Si
+  // estadoComercial es null se deriva (ver src/lib/estado-comercial.ts) con
+  // isCliente y la cantidad de oportunidades abiertas.
+  estadoComercial: true, alertaInterna: true,
+  _count: { select: { contactos: true, deals: { where: { stage: { in: ETAPAS_ABIERTAS } } } } },
 }
 
 // GET is intentionally open to any authenticated role — Tickets and Mi Día
@@ -56,6 +61,20 @@ export async function GET(req: NextRequest) {
     if (esProveedor === 'false') where.esProveedor = false
 
     // Dedicated field filters
+    // Filtro por estado comercial — sobre el estado EFECTIVO (el fijado a
+    // mano o, si no hay, el derivado), igual que el semáforo que se ve.
+    const estado = searchParams.get('estadoComercial')
+    if (esEstadoComercial(estado)) {
+      const abiertos = { some: { stage: { in: ETAPAS_ABIERTAS } } }
+      const derivado =
+        estado === 'ACTIVO'      ? { estadoComercial: null, isCliente: true } :
+        estado === 'NEGOCIACION' ? { estadoComercial: null, isCliente: false, deals: abiertos } :
+        estado === 'LEAD'        ? { estadoComercial: null, isCliente: false, deals: { none: { stage: { in: ETAPAS_ABIERTAS } } } } :
+        null
+      where.AND = [{ OR: [{ estadoComercial: estado }, ...(derivado ? [derivado] : [])] }]
+    }
+    if (searchParams.get('conAlerta') === '1') where.alertaInterna = { not: null }
+
     if (filterActividad.length >= 2) where.activity = { contains: filterActividad, mode: 'insensitive' }
     if (filterCiudad.length    >= 2) where.city     = { contains: filterCiudad,    mode: 'insensitive' }
     if (tieneWeb === 'si')  where.website = { not: null }
@@ -98,6 +117,7 @@ export async function GET(req: NextRequest) {
 
     const data = raw.map((e: any) => ({
       ...e,
+      estadoEfectivo: estadoComercialEfectivo({ estadoComercial: e.estadoComercial, isCliente: e.isCliente, dealsAbiertos: e._count?.deals }),
       clienteDesde: e.clienteDesde?.toISOString() ?? null,
       createdAt:    e.createdAt.toISOString(),
       updatedAt:    e.updatedAt.toISOString(),

@@ -19,6 +19,7 @@ import { useAuthStore } from '@/store/auth-store'
 import { useThemeStore } from '@/store/theme-store'
 import { formatDate } from '@/lib/utils'
 import { getRoleLabel } from '@/lib/role-labels'
+import { AREAS } from '@/lib/areas'
 import type { User } from '@/types'
 import toast from 'react-hot-toast'
 
@@ -180,7 +181,7 @@ export default function UsuariosPage() {
           <div>
             <h1 className="text-2xl font-bold text-[var(--color-text)]">Usuarios</h1>
             <p className="text-sm text-[var(--color-text-muted)]">
-              {users.length} usuarios en el sistema · el ícono <Eye size={12} className="inline -mt-0.5" /> en un Vendedor le da/saca ver todo el Pipeline (no sólo lo suyo)
+              {users.length} usuarios en el sistema · el ícono <Eye size={12} className="inline -mt-0.5" /> en un Vendedor le da/saca ver todo el Pipeline (no sólo lo suyo) · Sector y &quot;A cargo de&quot; definen qué equipo ve cada gerente en Mi día y Reportes
             </p>
           </div>
         </div>
@@ -232,6 +233,28 @@ export default function UsuariosPage() {
                   </div>
                   <p className="text-sm text-[var(--color-text-muted)] truncate">{user.email}</p>
                 </div>
+                {/* Sector y supervisor (Abba, dic. 2026): deciden de quién ve la
+                    actividad cada gerente en Mi día y en Reportes. */}
+                {isSuperAdmin && user.role !== 'CLIENTE' && user.role !== 'GREMIO' && (
+                  <div className="hidden md:flex flex-col gap-1 w-48">
+                    <label className="sr-only" htmlFor={`area-${user.id}`}>Sector de {user.name}</label>
+                    <select id={`area-${user.id}`} value={user.area ?? ''}
+                      onChange={e => updateUser(user.id, { area: e.target.value || null })}
+                      className="text-xs rounded-lg px-2 py-1.5 bg-[var(--color-surface-raised)] border border-[var(--color-border)] text-[var(--color-text)]">
+                      <option value="">Sector: sin asignar</option>
+                      {AREAS.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+                    </select>
+                    <label className="sr-only" htmlFor={`sup-${user.id}`}>Supervisor de {user.name}</label>
+                    <select id={`sup-${user.id}`} value={user.supervisorId ?? ''}
+                      onChange={e => updateUser(user.id, { supervisorId: e.target.value || null })}
+                      className="text-xs rounded-lg px-2 py-1.5 bg-[var(--color-surface-raised)] border border-[var(--color-border)] text-[var(--color-text)]">
+                      <option value="">A cargo de: nadie</option>
+                      {users.filter(u => u.id !== user.id && u.status === 'ACTIVE' && u.role !== 'CLIENTE' && u.role !== 'GREMIO').map(u => (
+                        <option key={u.id} value={u.id}>A cargo de: {u.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="hidden sm:flex items-center gap-3">
                   <Badge variant="neutral" size="sm">
                     <Shield size={11} className="mr-1" />

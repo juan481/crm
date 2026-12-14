@@ -5,6 +5,12 @@ import { prisma } from '@/lib/db'
 import { isOrgEmailConfigured } from '@/lib/email'
 import { computeQuoteTotals, sanitizeIvaPct } from '@/lib/quote-totals'
 import type { QuoteItem } from '@/types'
+import { resolverDestinatarioCotizacion, type NuevoClienteInput } from '@/lib/cotizacion-destinatario'
+import { AUTO_DEAL_NOTE_PREFIX } from '@/lib/cotizacion-pipeline'
+
+class DestinatarioRechazado extends Error {
+  constructor(message: string, public status: number) { super(message) }
+}
 
 // This endpoint ONLY saves the cotizacion to DB and creates the EmpresaNota.
 // Email sending (with PDF attachment) is handled separately by /api/cotizador/enviar-mail.
@@ -20,9 +26,16 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
-    const { items, recipientEmail, recipientName, notes, discount = 0, currency, empresaId, validityDays, dealId, priceMode, ivaDiscriminado, medioPago, sellerId } = body as {
+    const { items, recipientEmail, recipientName, notes, discount = 0, currency, empresaId, contactoId, nuevoCliente, crearOportunidad, validityDays, dealId, priceMode, ivaDiscriminado, medioPago, sellerId } = body as {
       items: QuoteItem[]
       empresaId?: string | null
+      // Contacto del directorio elegido como destinatario — si es un
+      // particular sin empresa, se le crea la de consumidor final.
+      contactoId?: string | null
+      // Alta de cliente desde el cotizador (se crea en la misma transacción).
+      nuevoCliente?: NuevoClienteInput | null
+      // false = no crear oportunidad en Pipeline (default: se crea sola).
+      crearOportunidad?: boolean
       dealId?: string | null
       recipientEmail: string
       recipientName: string
@@ -109,19 +122,6 @@ export async function POST(req: NextRequest) {
       if (deal) linkedDealId = deal.id
     }
 
-    // La empresa debe pertenecer a esta organización — sin esto, un empresaId
-    // de OTRA org quedaba vinculado igual (cotización + EmpresaNota cruzando
-    // el aislamiento multi-tenant).
-    let linkedEmpresaId: string | null = null
-    if (empresaId) {
-      const empresa = await db.empresa.findFirst({
-        where: { id: empresaId, organizationId: payload.orgId },
-        select: { id: true },
-      })
-      if (!empresa) return NextResponse.json({ error: 'Empresa no encontrada' }, { status: 400 })
-      linkedEmpresaId = empresa.id
-    }
-
     const [org, agent] = await Promise.all([
       prisma.organization.findUnique({
         where:  { id: payload.orgId },
@@ -166,51 +166,109 @@ export async function POST(req: NextRequest) {
     const quoteRef     = `PRESUP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
     const validityDaysFinal = Math.max(1, Math.min(365, Number(validityDays) || org?.quoteValidityDays || 30))
 
-    // Save cotizacion to DB
-    const cotizacion = await db.cotizacion.create({
-      data: {
-        ref:            quoteRef,
-        organizationId: payload.orgId,
-        userId:         cotizacionUserId,
-        empresaId:      linkedEmpresaId,
-        dealId:         linkedDealId,
-        recipientEmail,
-        recipientName:  recipientName || 'Cliente',
-        items:          itemsResolved as any,
-        total,
-        discount:       discountPct,
-        finalTotal,
-        currency,
-        notes:          notes || null,
-        validityDays:   validityDaysFinal,
-        status:         'GUARDADA',
-        priceMode:      priceModeFinal,
-        ivaDiscriminado: discriminarIva,
-        medioPago:      medioPagoFinal,
-        medioPagoPct,
-      },
-      select: { id: true },
-    })
+    // Cotización + cliente + oportunidad en UNA transacción (pedido de Abba,
+    // dic. 2026 — prioridad crítica). Antes: la empresa era opcional (27 de
+    // 102 cotizaciones huérfanas) y la oportunidad la creaba el navegador
+    // con 3 pedidos sueltos después de guardar — si uno fallaba quedaba un
+    // deal sin cotización o una cotización sin deal. Ahora, si algo falla,
+    // no queda nada a medias.
+    const serviceNames = items.map(i => i.name).join(', ')
+    const totalStr = new Intl.NumberFormat('es-AR', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(finalTotal)
+      + (discriminarIva ? ' (IVA incl.)' : '')
 
-    // Create EmpresaNota if empresa is linked
-    if (linkedEmpresaId) {
-      const serviceNames = items.map(i => i.name).join(', ')
-      const totalStr = new Intl.NumberFormat('es-AR', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(finalTotal)
-        + (discriminarIva ? ' (IVA incl.)' : '')
-      await db.empresaNota.create({
-        data: {
-          empresaId: linkedEmpresaId,
-          organizationId: payload.orgId,
-          userId:         payload.userId,
-          tipo:           'ENVIO_COTIZACION',
-          content:        `Cotización ${quoteRef} generada por ${agentName} para ${recipientName || recipientEmail}. Total: ${totalStr}. Servicios: ${serviceNames}.`,
-        },
-      })
+    let resultado: { cotizacionId: string; empresaId: string; empresaNombre: string; contactoId: string | null; empresaCreada: boolean; autoDealId: string | null }
+    try {
+      resultado = await db.$transaction(async (tx: any) => {
+        const dest = await resolverDestinatarioCotizacion(
+          tx,
+          { orgId: payload.orgId, ownerId: cotizacionUserId, org: { name: org?.name, crmName: org?.crmName } },
+          { empresaId, contactoId, nuevoCliente, recipientEmail, recipientName },
+        )
+        // Abortar la transacción: deshace cualquier empresa/contacto que el
+        // resolver haya llegado a crear o vincular antes de rechazar.
+        if (!dest.ok) throw new DestinatarioRechazado(dest.error, dest.status)
+
+        const cotizacion = await tx.cotizacion.create({
+          data: {
+            ref:            quoteRef,
+            organizationId: payload.orgId,
+            userId:         cotizacionUserId,
+            empresaId:      dest.empresaId,
+            dealId:         linkedDealId,
+            recipientEmail: recipientEmail ?? '',
+            recipientName:  recipientName || 'Cliente',
+            items:          itemsResolved as any,
+            total,
+            discount:       discountPct,
+            finalTotal,
+            currency,
+            notes:          notes || null,
+            validityDays:   validityDaysFinal,
+            status:         'GUARDADA',
+            priceMode:      priceModeFinal,
+            ivaDiscriminado: discriminarIva,
+            medioPago:      medioPagoFinal,
+            medioPagoPct,
+          },
+          select: { id: true },
+        })
+
+        // La oportunidad de origen que no tenía cliente queda con el mismo.
+        if (linkedDealId) {
+          await tx.deal.updateMany({ where: { id: linkedDealId, organizationId: payload.orgId, empresaId: null }, data: { empresaId: dest.empresaId } })
+          if (dest.contactoId) await tx.deal.updateMany({ where: { id: linkedDealId, organizationId: payload.orgId, contactoId: null }, data: { contactoId: dest.contactoId } })
+        }
+
+        // Auto-alta en Pipeline (antes la hacía el navegador, ver arriba).
+        let autoDealId: string | null = null
+        if (!linkedDealId && crearOportunidad !== false) {
+          const deal = await tx.deal.create({
+            data: {
+              title:          `${dest.empresaNombre} — ${quoteRef}`,
+              amount:         finalTotal,
+              currency,
+              probability:    50,
+              stage:          'PROPUESTA',
+              notes:          `${AUTO_DEAL_NOTE_PREFIX} ${quoteRef}`,
+              empresaId:      dest.empresaId,
+              contactoId:     dest.contactoId,
+              ownerId:        cotizacionUserId,
+              organizationId: payload.orgId,
+            },
+            select: { id: true },
+          })
+          await tx.cotizacion.update({ where: { id: cotizacion.id }, data: { dealId: deal.id } })
+          autoDealId = deal.id
+        }
+
+        await tx.empresaNota.create({
+          data: {
+            empresaId:      dest.empresaId,
+            organizationId: payload.orgId,
+            userId:         payload.userId,
+            tipo:           'ENVIO_COTIZACION',
+            content:        `Cotización ${quoteRef} generada por ${agentName} para ${recipientName || recipientEmail}. Total: ${totalStr}. Servicios: ${serviceNames}.`,
+          },
+        })
+
+        return {
+          cotizacionId: cotizacion.id, empresaId: dest.empresaId, empresaNombre: dest.empresaNombre,
+          contactoId: dest.contactoId, empresaCreada: dest.empresaCreada, autoDealId,
+        }
+      }, { timeout: 15_000 })
+    } catch (err) {
+      if (err instanceof DestinatarioRechazado) return NextResponse.json({ error: err.message }, { status: err.status })
+      throw err
     }
 
     return NextResponse.json({
-      cotizacionId: cotizacion.id,
+      cotizacionId: resultado.cotizacionId,
       dealId:       linkedDealId,
+      autoDealId:   resultado.autoDealId,
+      empresaId:    resultado.empresaId,
+      empresaNombre: resultado.empresaNombre,
+      contactoId:   resultado.contactoId,
+      empresaCreada: resultado.empresaCreada,
       ref:          quoteRef,
       orgName,
       primaryColor,

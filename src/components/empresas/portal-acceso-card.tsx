@@ -26,6 +26,9 @@ export function PortalAccesoCard({ empresaId, canManage, abonadosUltra = [] }: {
   const [name, setName] = useState('')
   const [numeroAbonado, setNumeroAbonado] = useState('')
   const [password, setPassword] = useState('')
+  // Acceso recién creado por N° de abonado — para compartirlo por WhatsApp o
+  // copiarlo (Abba, dic. 2026). Sólo vive en pantalla, no se guarda.
+  const [creado, setCreado] = useState<{ nombre: string; usuario: string; password: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [resendingId, setResendingId] = useState<string | null>(null)
   const [resettingId, setResettingId] = useState<string | null>(null)
@@ -65,6 +68,7 @@ export function PortalAccesoCard({ empresaId, canManage, abonadosUltra = [] }: {
       if (!res.ok) { toast.error(json.error ?? 'No se pudo dar el acceso'); return }
       if (mode === 'abonado') {
         toast.success(`Acceso creado — N° de abonado ${json.data.numeroAbonado}, ya puede entrar en /portal/login`)
+        setCreado({ nombre: name, usuario: json.data.numeroAbonado, password })
       } else if (json.emailWarning) {
         // Bug real (reporte de Abba, 2026-10-02): antes esto decía "se le
         // mandó el link" aunque el envío hubiera fallado — el usuario de
@@ -114,8 +118,30 @@ export function PortalAccesoCard({ empresaId, canManage, abonadosUltra = [] }: {
     } catch { toast.error('Error al revocar') }
   }
 
+  const mensajeAcceso = creado && typeof window !== 'undefined'
+    ? `Hola${creado.nombre ? ' ' + creado.nombre : ''}, ya tenés acceso al portal de clientes: ${window.location.origin}/portal/login\nUsuario: ${creado.usuario}\nContraseña: ${creado.password}\n(La podés cambiar desde "Mi cuenta".)`
+    : ''
+
   return (
     <div className="rounded-2xl p-5" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
+      {creado && (
+        <div role="status" className="mb-3 rounded-xl p-3 text-sm space-y-2" style={{ border: '1px solid var(--color-border-strong)', background: 'var(--color-surface-raised)' }}>
+          <p style={{ color: 'var(--color-text)' }}>
+            Acceso listo para <strong>{creado.usuario}</strong>. Compartiselo al cliente:
+          </p>
+          <div className="flex gap-2 flex-wrap">
+            <a href={`https://wa.me/?text=${encodeURIComponent(mensajeAcceso)}`} target="_blank" rel="noopener noreferrer"
+              className="text-sm px-3 py-1.5 rounded-lg text-white font-medium" style={{ background: '#16a34a' }}>
+              Enviar por WhatsApp
+            </a>
+            <button type="button" onClick={() => { navigator.clipboard?.writeText(mensajeAcceso).then(() => toast.success('Copiado')).catch(() => toast.error('No se pudo copiar')) }}
+              className="text-sm px-3 py-1.5 rounded-lg border border-[var(--color-border-strong)] text-[var(--color-text)]">
+              Copiar mensaje
+            </button>
+            <button type="button" onClick={() => setCreado(null)} className="text-sm px-3 py-1.5 rounded-lg text-[var(--color-text-muted)]">Cerrar</button>
+          </div>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <KeyRound size={15} style={{ color: 'var(--color-text-muted)' }} />

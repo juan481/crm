@@ -8,7 +8,7 @@ import {
   Puzzle, Shield, X, CreditCard, UserCog, CalendarDays, FolderOpen,
   TrendingUp, CheckSquare, LifeBuoy, Calculator, CalendarCheck, ClipboardCheck,
   Building2, UserCircle2, FileText, ClipboardList, KeyRound, Package, Boxes, Bug, MessageCircle, RefreshCw,
-  Warehouse, Truck, ShoppingCart, PackageCheck, ShieldCheck, Fingerprint, Receipt,
+  Warehouse, Truck, ShoppingCart, PackageCheck, ShieldCheck, Fingerprint, Receipt, BarChart3,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
@@ -63,6 +63,7 @@ const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
     items: [
       { label: 'Dashboard', href: '/dashboard', icon: <LayoutDashboard size={17} />, exact: true, roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'], moduleId: 'dashboard' },
       { label: 'Mi Día',    href: '/mi-dia',    icon: <CalendarCheck size={17} />,   exact: true, roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER', 'HR', 'TECHNICIAN'], moduleId: 'mi-dia' },
+      { label: 'Reportes',  href: '/reportes',  icon: <BarChart3 size={17} />,       roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'], moduleId: 'reportes' },
     ],
   },
   {

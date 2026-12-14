@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Plus, Minus, MessageCircle, ChevronRight, ChevronLeft, Trash2, Zap, RefreshCw,
@@ -89,6 +89,8 @@ interface SavedQuote {
   recipientName:  string
   recipientEmail: string
   empresaName?:   string
+  empresaId?:     string | null
+  contactoId?:    string | null
   cartItems:      CartItem[]
   subtotal:       number
   discount:       number
@@ -174,6 +176,7 @@ export default function CotizadorPage() {
   useEffect(() => { setProductPage(1) }, [debouncedItemSearch, productCategoryId, productBrand])
 
   const searchParams = useSearchParams()
+  const queryClient = useQueryClient()
   // Presente cuando se llega desde "Generar cotización" en el detalle de una
   // oportunidad de Pipeline — vincula la cotización a ese deal existente en
   // vez de ofrecer crear uno nuevo al guardar.
@@ -188,6 +191,14 @@ export default function CotizadorPage() {
   const [contactSearch,           setContactSearch]           = useState('')
   const [selectedContactEmail,    setSelectedContactEmail]    = useState('')
   const [selectedContactName,     setSelectedContactName]     = useState('')
+  // Contacto del directorio elegido como destinatario — viaja al servidor
+  // para que la cotización y la oportunidad queden atadas a la persona (y,
+  // si es un particular sin empresa, se le crea la de consumidor final).
+  const [selectedContactoId,      setSelectedContactoId]      = useState('')
+  // 'PARTICULAR' = consumidor final (se registra a su nombre);
+  // 'EMPRESA'    = persona jurídica, con su contacto.
+  const [newClienteTipo,          setNewClienteTipo]          = useState<'PARTICULAR' | 'EMPRESA'>('PARTICULAR')
+  const [newEmpresaNombre,        setNewEmpresaNombre]        = useState('')
   // Alta rápida sin salir del cotizador — pedido de Abba: si el cliente no
   // existe en el CRM (o existe sin mail cargado, ver contactSearchResults
   // más abajo), antes no había forma de avanzar sin ir a Contactos aparte.
@@ -262,7 +273,12 @@ export default function CotizadorPage() {
         setSelectedEmpresaId(cot.empresaId ?? '')
         setSelectedContactEmail(cot.recipientEmail ?? '')
         setSelectedContactName(cot.recipientName ?? '')
-        if (!cot.empresaId) { setClientMode('manual'); setManualEmail(cot.recipientEmail ?? ''); setManualName(cot.recipientName ?? '') }
+        // Cotización vieja sin cliente: ya no se puede repetir "suelta" — se
+        // deja el nombre en el buscador para elegirlo o cargarlo de verdad.
+        if (!cot.empresaId) {
+          setSelectedContactEmail(''); setSelectedContactName('')
+          setContactSearch(cot.recipientName ?? '')
+        }
         setNotes(cot.notes ?? '')
         setDiscount(cot.discount ?? 0)
         setPriceMode(cot.priceMode === 'GREMIO' ? 'GREMIO' : 'PUBLICO')
@@ -431,28 +447,62 @@ export default function CotizadorPage() {
       toast.error('Nombre y apellido son obligatorios')
       return
     }
+    if (newClienteTipo === 'EMPRESA' && !newEmpresaNombre.trim()) {
+      toast.error('Ingresá el nombre de la empresa')
+      return
+    }
     setCreatingContact(true)
     try {
-      const r = await fetch('/api/contactos', {
+      // El servidor busca primero (empresa por nombre normalizado, contacto
+      // por mail o nombre) y sólo crea lo que no existe — pedido de Abba,
+      // dic. 2026: nada de cotizar a un destinatario que no quede registrado.
+      const r = await fetch('/api/cotizador/cliente', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          firstName: newContactFirstName.trim(), lastName: newContactLastName.trim(),
-          email: newContactEmail.trim() || undefined, phone: newContactPhone.trim() || undefined,
-          empresaId: selectedEmpresaId || undefined,
+          nuevoCliente: {
+            tipo: newClienteTipo,
+            empresaNombre: newClienteTipo === 'EMPRESA' ? newEmpresaNombre.trim() : undefined,
+            firstName: newContactFirstName.trim(), lastName: newContactLastName.trim(),
+            email: newContactEmail.trim() || undefined, phone: newContactPhone.trim() || undefined,
+          },
         }),
       })
       const json = await r.json()
-      if (!r.ok) { toast.error(json.error ?? 'No se pudo crear el cliente'); return }
-      const c = json.data
-      setSelectedContactEmail(c.email ?? '')
-      setSelectedContactName(`${c.firstName} ${c.lastName}`.trim())
-      if (c.empresa?.id) setSelectedEmpresaId(c.empresa.id)
+      if (!r.ok) { toast.error(json.error ?? 'No se pudo cargar el cliente'); return }
+      const { empresa, contacto, empresaCreada } = json.data as {
+        empresa: { id: string; name: string }
+        contacto: { id: string; firstName: string; lastName: string; email: string | null } | null
+        empresaCreada: boolean
+      }
+      await queryClient.invalidateQueries({ queryKey: ['empresas-cotizador'] })
+      setSelectedEmpresaId(empresa.id)
+      setSelectedContactoId(contacto?.id ?? '')
+      setSelectedContactEmail(contacto?.email ?? '')
+      setSelectedContactName(contacto ? `${contacto.firstName} ${contacto.lastName}`.trim() : '')
+      setManualContactInput(false)
       setContactSearch('')
       setShowNewContactForm(false)
-      setNewContactFirstName(''); setNewContactLastName(''); setNewContactEmail(''); setNewContactPhone('')
-      toast.success(`${c.firstName} ${c.lastName} cargado como cliente nuevo`)
+      setNewContactFirstName(''); setNewContactLastName(''); setNewContactEmail(''); setNewContactPhone(''); setNewEmpresaNombre('')
+      toast.success(empresaCreada ? `${empresa.name} cargado como cliente nuevo` : `${empresa.name} ya estaba cargado — se usa el existente`)
     } catch { toast.error('Error de conexión') } finally { setCreatingContact(false) }
   }
+
+  // Posibles duplicados mientras se tipea el nombre de una empresa nueva —
+  // mismo normalizado que usa el servidor (sin tildes, puntuación ni SRL/SA).
+  const normEmpresa = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[.,;:'"()\-_/\\]/g, ' ')
+    .replace(/\b(s\s?r\s?l|s\s?a\s?s|s\s?a\s?u|s\s?a|s\s?h|s\s?c\s?a|ltda|inc|llc)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+  const nombreParaDuplicados = newClienteTipo === 'EMPRESA'
+    ? newEmpresaNombre
+    : `${newContactFirstName} ${newContactLastName}`
+  const posiblesDuplicados = (() => {
+    const q = normEmpresa(nombreParaDuplicados)
+    if (!showNewContactForm || q.length < 3) return []
+    return (Array.isArray(empresasData) ? empresasData : [])
+      .filter(e => { const n = normEmpresa(e.name); return n === q || n.includes(q) || (n.length >= 4 && q.includes(n)) })
+      .slice(0, 5)
+  })()
 
   // Completa el mail de un contacto que YA existe en el CRM pero no lo
   // tenía cargado — lo guarda de verdad (PUT /api/contactos/[id]), no es un
@@ -471,6 +521,7 @@ export default function CotizadorPage() {
       const json = await r.json()
       if (!r.ok) { toast.error(json.error ?? 'No se pudo guardar el mail'); return }
       const c = json.data
+      setSelectedContactoId(c.id ?? fixingContact.id)
       setSelectedContactEmail(c.email ?? '')
       setSelectedContactName(`${c.firstName} ${c.lastName}`.trim())
       if (c.empresa?.id) setSelectedEmpresaId(c.empresa.id)
@@ -622,6 +673,7 @@ export default function CotizadorPage() {
   const recipientName = clientMode === 'existing'
     ? (usaManualContacto ? manualName : selectedContactName)
     : manualName
+  const tieneCliente = !!selectedEmpresaId || !!selectedContactoId
 
   // ── PDF ────────────────────────────────────────────────────────────────────
   const buildPdf = async (quote: SavedQuote) => {
@@ -790,6 +842,9 @@ export default function CotizadorPage() {
     // venta). Sin mail, la cotización se puede mandar igual por WhatsApp;
     // "Enviar por mail" queda deshabilitado en el paso siguiente.
     if (!recipientName.trim())  { toast.error('Ingresá el nombre del destinatario'); return }
+    // Sin cliente registrado no se cotiza (pedido de Abba, dic. 2026) — el
+    // servidor igual lo rechaza; esto sólo evita el viaje.
+    if (!tieneCliente) { toast.error('Elegí la empresa o el contacto, o cargá el cliente nuevo'); return }
     // Sin esto: si se guarda ANTES de que resuelva /api/cotizador/config,
     // medioPagoHabilitado todavía da false → el body no manda `medioPago` →
     // el servidor (que no depende de este fetch) igual aplica el recargo/
@@ -828,7 +883,11 @@ export default function CotizadorPage() {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items, empresaId: clientMode === 'existing' ? selectedEmpresaId || null : null,
+          // Empresa y/o contacto obligatorios — el servidor resuelve el
+          // cliente (o rechaza) y crea la oportunidad en la misma operación.
+          items, empresaId: selectedEmpresaId || null,
+          contactoId: usaManualContacto ? null : (selectedContactoId || null),
+          crearOportunidad: true,
           dealId,
           recipientEmail, recipientName: recipientName || 'Cliente',
           notes, total: subtotal, discount, currency, validityDays, priceMode, ivaDiscriminado,
@@ -852,7 +911,9 @@ export default function CotizadorPage() {
         agentName:    json.agentName,
         recipientName: recipientName || 'Cliente',
         recipientEmail,
-        empresaName:  selectedEmpresa?.name,
+        empresaName:  json.empresaNombre ?? selectedEmpresa?.name,
+        empresaId:    json.empresaId ?? null,
+        contactoId:   json.contactoId ?? null,
         cartItems:    [...cartItems],
         subtotal,
         discount:     json.discount,
@@ -872,11 +933,12 @@ export default function CotizadorPage() {
 
       setSavedQuote(quote); setPdfBlobUrl(blobUrl); setPdfBase64(dataUri); setShowPreview(true)
 
-      // Auto-agregar al Pipeline — antes había que confirmar "¿Agregar al
-      // Pipeline?" con un botón; ahora pasa solo salvo que la cotización ya
-      // venga vinculada a una oportunidad existente (dealId de la URL, ver
-      // arriba). Se pasa `quote` directo, no se espera al re-render.
-      if (!quote.dealId) addToPipeline(quote)
+      // Auto-alta en Pipeline: la hace el servidor en la misma transacción
+      // que la cotización (antes eran 3 pedidos sueltos desde acá y podían
+      // quedar a medias). Si se creó un cliente nuevo, refrescar el picker.
+      if (json.autoDealId) { setAutoDealId(json.autoDealId); setPipelineState('added') }
+      else if (!quote.dealId) setPipelineState('error')
+      if (json.empresaCreada) queryClient.invalidateQueries({ queryKey: ['empresas-cotizador'] })
     } catch (err) {
       console.error(err); toast.error('Error al generar el presupuesto')
     } finally { setSaving(false) }
@@ -950,7 +1012,8 @@ export default function CotizadorPage() {
           currency:    quote.currency,
           probability: 50, stage: 'PROPUESTA',
           notes:       `Generado automáticamente desde cotización ${quote.ref}`,
-          empresaId:   clientMode === 'existing' ? selectedEmpresaId || null : null,
+          empresaId:   quote.empresaId ?? null,
+          contactoId:  quote.contactoId ?? null,
           ...(isAdmin && sellerId && { ownerId: sellerId }),
         }),
       })
@@ -997,7 +1060,7 @@ export default function CotizadorPage() {
     if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl)
     setSavedQuote(null); setPdfBlobUrl(null); setPdfBase64(null); setShowPreview(false)
     setCart({}); setManualEmail(''); setManualName(''); setNotes(''); setDiscount(0)
-    setSelectedEmpresaId(''); setSelectedContactEmail(''); setSelectedContactName('')
+    setSelectedEmpresaId(''); setSelectedContactoId(''); setSelectedContactEmail(''); setSelectedContactName('')
     setManualContactInput(false); setPipelineState('idle'); setAutoDealId(null)
     setCurrentStep(1)
   }
@@ -1703,14 +1766,12 @@ export default function CotizadorPage() {
           <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: 'var(--color-text-subtle)' }}>Destinatario</p>
         </div>
         <div className="rounded-2xl p-4 space-y-3" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
-          <div className="flex rounded-xl overflow-hidden border p-0.5" style={{ borderColor: 'var(--color-border)', background: 'var(--color-surface-raised)' }}>
-            {(['existing', 'manual'] as const).map(mode => (
-              <button key={mode} onClick={() => { setClientMode(mode); setManualContactInput(false) }}
-                className={`flex-1 py-2 text-sm font-medium rounded-lg transition-all ${clientMode === mode ? 'gradient-bg text-white shadow-sm' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}>
-                {mode === 'existing' ? 'Empresa del CRM' : 'Email directo'}
-              </button>
-            ))}
-          </div>
+          {/* "Email directo" ya no existe (pedido de Abba, dic. 2026): toda
+              cotización queda atada a un cliente registrado — se busca, y si
+              no está, se carga desde acá mismo. */}
+          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+            Buscá el cliente en el CRM. Si no existe, cargalo desde acá: queda registrado con la cotización y la oportunidad.
+          </p>
 
           {isAdmin && (orgSellers?.length ?? 0) > 0 && (
             <div>
@@ -1751,7 +1812,12 @@ export default function CotizadorPage() {
                           Sin resultados para &quot;{contactSearch}&quot;.
                         </p>
                         <button
-                          onClick={() => { setShowNewContactForm(true); setNewContactFirstName(contactSearch.trim()) }}
+                          onClick={() => {
+                            const partes = contactSearch.trim().split(/\s+/)
+                            setShowNewContactForm(true)
+                            setNewContactFirstName(partes[0] ?? '')
+                            setNewContactLastName(partes.slice(1).join(' '))
+                          }}
                           className="text-xs font-semibold flex items-center gap-1"
                           style={{ color: 'var(--color-primary)' }}
                         >
@@ -1763,10 +1829,11 @@ export default function CotizadorPage() {
                         <button
                           key={c.id}
                           onClick={() => {
+                            setSelectedContactoId(c.id)
+                            setSelectedEmpresaId(c.empresa?.id ?? '')
                             if (!c.email) { setFixingContact({ id: c.id, firstName: c.firstName, lastName: c.lastName, empresaId: c.empresa?.id ?? null }); setFixEmailValue(''); return }
                             setSelectedContactEmail(c.email)
                             setSelectedContactName(`${c.firstName} ${c.lastName}`.trim())
-                            setSelectedEmpresaId(c.empresa?.id ?? '')
                             setManualContactInput(false)
                             setContactSearch('')
                           }}
@@ -1775,10 +1842,24 @@ export default function CotizadorPage() {
                         >
                           <span style={{ color: 'var(--color-text)' }}>{c.firstName} {c.lastName}</span>
                           <span className="block text-[11px]" style={{ color: c.email ? 'var(--color-text-subtle)' : '#f59e0b' }}>
-                            {c.empresa?.name ?? 'Particular'} — {c.email ?? 'sin mail cargado, click para agregarlo'}
+                            {c.empresa?.name ?? 'Particular (queda como consumidor final)'} — {c.email ?? 'sin mail cargado, click para agregarlo'}
                           </span>
                         </button>
                       ))
+                    )}
+                    {contactSearchResults.length > 0 && (
+                      <button
+                        onClick={() => {
+                          const partes = contactSearch.trim().split(/\s+/)
+                          setShowNewContactForm(true)
+                          setNewContactFirstName(partes[0] ?? '')
+                          setNewContactLastName(partes.slice(1).join(' '))
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs font-semibold flex items-center gap-1"
+                        style={{ color: 'var(--color-primary)' }}
+                      >
+                        <UserPlus size={13} /> No está en la lista: cargar cliente nuevo
+                      </button>
                     )}
                   </div>
                 )}
@@ -1807,6 +1888,33 @@ export default function CotizadorPage() {
                     </p>
                     <button onClick={() => setShowNewContactForm(false)} className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>Cancelar</button>
                   </div>
+                  <div className="flex rounded-lg overflow-hidden border p-0.5" style={{ borderColor: 'var(--color-border)' }} role="radiogroup" aria-label="Tipo de cliente">
+                    {(['PARTICULAR', 'EMPRESA'] as const).map(t => (
+                      <button key={t} type="button" role="radio" aria-checked={newClienteTipo === t} onClick={() => setNewClienteTipo(t)}
+                        className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-all ${newClienteTipo === t ? 'gradient-bg text-white' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}>
+                        {t === 'PARTICULAR' ? 'Particular (consumidor final)' : 'Empresa'}
+                      </button>
+                    ))}
+                  </div>
+                  {newClienteTipo === 'EMPRESA' && (
+                    <Input placeholder="Razón social / nombre de la empresa" value={newEmpresaNombre} onChange={e => setNewEmpresaNombre(e.target.value)} leftIcon={<Building2 size={14} />} />
+                  )}
+                  {posiblesDuplicados.length > 0 && (
+                    <div className="rounded-lg p-2 space-y-1" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.35)' }}>
+                      <p className="text-[11px] font-semibold" style={{ color: '#b45309' }}>¿Ya está cargado? Usá el existente para no duplicarlo:</p>
+                      {posiblesDuplicados.map(e => (
+                        <button key={e.id} type="button"
+                          onClick={() => {
+                            setSelectedEmpresaId(e.id); setSelectedContactoId(''); setSelectedContactEmail(''); setSelectedContactName('')
+                            setManualContactInput(false); setShowNewContactForm(false); setContactSearch('')
+                          }}
+                          className="block w-full text-left text-xs px-2 py-1 rounded hover:bg-[var(--color-surface)]"
+                          style={{ color: 'var(--color-text)' }}>
+                          {e.name}{e.city ? ` (${e.city})` : ''} — usar esta
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <Input placeholder="Nombre" value={newContactFirstName} onChange={e => setNewContactFirstName(e.target.value)} />
                     <Input placeholder="Apellido" value={newContactLastName} onChange={e => setNewContactLastName(e.target.value)} />
@@ -1824,7 +1932,7 @@ export default function CotizadorPage() {
                 <Select
                   options={[{ value: '', label: 'Seleccionar empresa...' }, ...empresas.map(e => ({ value: e.id, label: e.city ? `${e.name}  (${e.city})` : e.name }))]}
                   value={selectedEmpresaId}
-                  onChange={e => { setSelectedEmpresaId(e.target.value); setSelectedContactEmail(''); setSelectedContactName(''); setManualContactInput(false); setManualEmail(''); setManualName('') }}
+                  onChange={e => { setSelectedEmpresaId(e.target.value); setSelectedContactoId(''); setSelectedContactEmail(''); setSelectedContactName(''); setManualContactInput(false); setManualEmail(''); setManualName('') }}
                 />
               </div>
               {selectedEmpresaId && (
@@ -1838,14 +1946,15 @@ export default function CotizadorPage() {
                           value: c.id,
                           label: c.email ? `${c.firstName} ${c.lastName} — ${c.email}` : `${c.firstName} ${c.lastName} — sin mail, click para cargarlo`,
                         })),
-                        { value: '__manual__', label: '— Ingresar otro email —' },
+                        { value: '__manual__', label: '— Otro contacto de esta empresa —' },
                       ]}
                       value=""
                       onChange={e => {
-                        if (e.target.value === '__manual__') { setManualContactInput(true); setSelectedContactEmail(''); setSelectedContactName('') }
+                        if (e.target.value === '__manual__') { setManualContactInput(true); setSelectedContactoId(''); setSelectedContactEmail(''); setSelectedContactName('') }
                         else {
                           const c = contacts.find(x => x.id === e.target.value)
                           if (!c) return
+                          setSelectedContactoId(c.id)
                           if (!c.email) { setFixingContact({ id: c.id, firstName: c.firstName, lastName: c.lastName, empresaId: selectedEmpresaId || null }); setFixEmailValue(''); return }
                           setSelectedContactEmail(c.email); setSelectedContactName(`${c.firstName} ${c.lastName}`.trim())
                         }
@@ -1856,6 +1965,7 @@ export default function CotizadorPage() {
                       {contacts.length > 0 && <button onClick={() => setManualContactInput(false)} className="text-xs" style={{ color: 'var(--color-primary)' }}>← Volver a los contactos</button>}
                       <Input placeholder="Nombre del contacto" value={manualName} onChange={e => setManualName(e.target.value)} leftIcon={<User size={14} />} />
                       <Input type="email" placeholder="email@empresa.com" value={manualEmail} onChange={e => setManualEmail(e.target.value)} />
+                      <p className="text-[11px]" style={{ color: 'var(--color-text-subtle)' }}>Al guardar, queda cargado como contacto de esta empresa.</p>
                     </div>
                   )}
                 </div>
@@ -2008,7 +2118,7 @@ export default function CotizadorPage() {
                     </Button>
                   )}
                   {currentStep === 2 && (
-                    <Button className="flex-1" onClick={() => setCurrentStep(3)} disabled={!recipientName.trim()} rightIcon={<ChevronRight size={15} />}>
+                    <Button className="flex-1" onClick={() => setCurrentStep(3)} disabled={!recipientName.trim() || !tieneCliente} rightIcon={<ChevronRight size={15} />}>
                       Siguiente: Confirmar
                     </Button>
                   )}

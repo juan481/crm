@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, canAccess } from '@/lib/auth'
 import { puedeVerServicios } from '@/lib/finance-access'
 import { prisma } from '@/lib/db'
-import { sanitizeMoneda, clampDiaVencimiento, normalizarAbonado, normalizarDealer, normalizarModulos } from '@/lib/servicios-recurrentes'
+import { sanitizeMoneda, clampDiaVencimiento, normalizarAbonado, normalizarDealer, normalizarModulos, normalizarTramos } from '@/lib/servicios-recurrentes'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,6 +69,24 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       data.dealer = d
     }
     if ('modulos' in b) data.modulos = normalizarModulos(b.modulos)
+    // Promoción, primer cobro y aumentos programados (Abba, dic. 2026).
+    if ('descripcion' in b) data.descripcion = str(b.descripcion).slice(0, 2000) || null
+    if ('condiciones' in b) data.condiciones = str(b.condiciones).slice(0, 2000) || null
+    if ('promoMeses' in b) {
+      const n = b.promoMeses === '' || b.promoMeses == null ? null : Math.round(Number(b.promoMeses))
+      if (n !== null && (!Number.isFinite(n) || n < 0 || n > 36)) return NextResponse.json({ error: 'Los meses de promoción van de 0 a 36' }, { status: 400 })
+      data.promoMeses = n || null
+    }
+    if ('promoMonto' in b) {
+      const m = b.promoMonto === '' || b.promoMonto == null ? null : Number(b.promoMonto)
+      if (m !== null && (!Number.isFinite(m) || m < 0)) return NextResponse.json({ error: 'El monto de promoción no puede ser negativo' }, { status: 400 })
+      data.promoMonto = m
+    }
+    if ('fechaPrimerCobro' in b) data.fechaPrimerCobro = parseFecha(b.fechaPrimerCobro)
+    if ('tramos' in b) {
+      const tramos = normalizarTramos(b.tramos) ?? []
+      data.tramos = { deleteMany: {}, create: tramos }
+    }
     if ('contratoInicio' in b) data.contratoInicio = parseFecha(b.contratoInicio)
     if ('contratoFin' in b) data.contratoFin = parseFecha(b.contratoFin)
 

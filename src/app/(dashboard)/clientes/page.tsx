@@ -1,9 +1,11 @@
 'use client'
 
+import { ESTADOS_COMERCIALES } from '@/lib/estado-comercial'
+import { EstadoComercialBadge } from '@/components/empresas/estado-comercial'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Search, Building2, Users, Globe, MapPin, UserCheck } from 'lucide-react'
+import { Search, Building2, Users, Globe, MapPin, UserCheck, AlertTriangle } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/table'
@@ -16,6 +18,7 @@ export default function ClientesPage() {
   const [searchInput, setSearchInput] = useState('')
   const [search,      setSearch]      = useState('')
   const [page,        setPage]        = useState(1)
+  const [estado,      setEstado]      = useState('')
 
   useEffect(() => {
     const t = setTimeout(() => { setSearch(searchInput); setPage(1) }, 300)
@@ -23,10 +26,12 @@ export default function ClientesPage() {
   }, [searchInput])
 
   const { data, isLoading } = useQuery({
-    queryKey: ['empresas-clientes', search, page, user?.role],
+    queryKey: ['empresas-clientes', search, page, user?.role, estado],
     queryFn: async () => {
       const p = new URLSearchParams({ isCliente: 'true', page: String(page), limit: '20' })
       if (search.length >= 2) p.set('search', search)
+      if (estado === 'ALERTA') p.set('conAlerta', '1')
+      else if (estado) p.set('estadoComercial', estado)
       // Un Vendedor sólo ve su propia cartera acá — ADMIN/SUPER_ADMIN
       // siguen viendo todas (ver scope=cartera en api/empresas/route.ts).
       if (user?.role === 'SELLER') p.set('scope', 'cartera')
@@ -50,13 +55,22 @@ export default function ClientesPage() {
         </p>
       </div>
 
-      <div className="max-w-sm">
-        <Input
-          placeholder="Buscar cliente..."
-          value={searchInput}
-          onChange={e => setSearchInput(e.target.value)}
-          leftIcon={<Search size={15} />}
-        />
+      <div className="flex gap-3 flex-wrap items-center">
+        <div className="max-w-sm flex-1 min-w-[220px]">
+          <Input
+            placeholder="Buscar cliente..."
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            leftIcon={<Search size={15} />}
+          />
+        </div>
+        <label htmlFor="clientes-estado" className="sr-only">Filtrar por estado comercial</label>
+        <select id="clientes-estado" value={estado} onChange={e => { setEstado(e.target.value); setPage(1) }}
+          className="text-sm rounded-lg px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border-strong)] text-[var(--color-text)]">
+          <option value="">Todos los estados</option>
+          {ESTADOS_COMERCIALES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+          <option value="ALERTA">Con alerta interna</option>
+        </select>
       </div>
 
       {/* overflow-x-auto, no overflow-hidden — ver mismo comentario en
@@ -120,7 +134,11 @@ export default function ClientesPage() {
                         <Building2 size={14} style={{ color: 'var(--color-primary)' }} />
                       </div>
                       <div className="min-w-0">
-                        <span className="font-medium block truncate" style={{ color: 'var(--color-text)' }}>{e.name}</span>
+                        <span className="font-medium flex items-center gap-2 min-w-0" style={{ color: 'var(--color-text)' }}>
+                          <span className="truncate">{e.name}</span>
+                          <EstadoComercialBadge estado={e.estadoEfectivo} manual={!!e.estadoComercial} />
+                          {e.alertaInterna && <AlertTriangle size={14} className="shrink-0" style={{ color: '#dc2626' }} aria-label={`Alerta interna: ${e.alertaInterna}`} />}
+                        </span>
                         {(e.tipoCliente || e.condicionIva) && (
                           <span className="text-[11px]" style={{ color: 'var(--color-text-subtle)' }}>
                             {e.tipoCliente === 'CONSUMIDOR_FINAL' ? 'Consumidor final' : e.tipoCliente === 'EMPRESA' ? 'Empresa' : ''}

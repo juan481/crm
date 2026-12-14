@@ -17,6 +17,7 @@ export async function GET() {
         id: true, email: true, name: true, role: true, status: true,
         onboardingCompleted: true, forcePasswordChange: true, avatarUrl: true,
         verTodoPipeline: true,
+        area: true, supervisorId: true,
         createdAt: true,
       },
       orderBy: { createdAt: 'desc' },

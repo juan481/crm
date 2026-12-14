@@ -9,6 +9,8 @@ interface ThemeState {
   crmName: string
   logoUrl: string | null
   darkMode: boolean
+  // "Texto grande" por usuario/dispositivo (accesibilidad, Abba dic. 2026).
+  textoGrande: boolean
   // Rubro de la organización activa (src/lib/verticals.ts) — ya viajaba
   // dentro de `branding` desde AppShell (Fase 0.4) pero no estaba declarado
   // acá, así que no se podía leer sin prop-drilling. Ver src/lib/role-labels.ts.
@@ -19,6 +21,7 @@ interface ThemeState {
   setCrmName: (name: string) => void
   setLogoUrl: (url: string | null) => void
   toggleDarkMode: () => void
+  toggleTextoGrande: () => void
   applyTheme: (primary: string, secondary: string) => void
   loadBranding: (branding: {
     primaryColor: string
@@ -73,6 +76,7 @@ export const useThemeStore = create<ThemeState>()(
       crmName: 'JustCRM',
       logoUrl: null,
       darkMode: false,
+      textoGrande: false,
       vertical: null,
 
       setPrimaryColor: (color) => {
@@ -96,6 +100,14 @@ export const useThemeStore = create<ThemeState>()(
         }
       },
 
+      toggleTextoGrande: () => {
+        const next = !get().textoGrande
+        set({ textoGrande: next })
+        if (typeof document !== 'undefined') {
+          document.documentElement.classList.toggle('texto-grande', next)
+        }
+      },
+
       applyTheme: (primary, secondary) => {
         set({ primaryColor: primary, secondaryColor: secondary })
         if (typeof document !== 'undefined') {
@@ -116,6 +128,7 @@ export const useThemeStore = create<ThemeState>()(
         if (state && typeof document !== 'undefined') {
           applyThemeToDom(state.primaryColor, state.secondaryColor)
           document.documentElement.classList.toggle('dark', state.darkMode)
+          document.documentElement.classList.toggle('texto-grande', !!state.textoGrande)
         }
       },
     }

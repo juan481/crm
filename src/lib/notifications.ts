@@ -6,7 +6,7 @@ import { prisma } from '@/lib/db'
 // comportamiento viejo (gate por plugin + destinatarios por rol) — así las
 // demás orgs del CRM no se ven afectadas por este cambio.
 
-export const NOTIFICATION_TYPES = ['attendance', 'it-activity', 'renewals', 'stock-bajo', 'alertas-costo', 'carnet-vencimiento', 'tickets-sin-atender'] as const
+export const NOTIFICATION_TYPES = ['attendance', 'it-activity', 'renewals', 'stock-bajo', 'alertas-costo', 'carnet-vencimiento', 'tickets-sin-atender', 'reporte-diario'] as const
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 
 export const NOTIFICATION_META: Record<NotificationType, { label: string; description: string; roleFallback: string }> = {
@@ -38,6 +38,11 @@ export const NOTIFICATION_META: Record<NotificationType, { label: string; descri
   'carnet-vencimiento': {
     label: 'Carnet de vigilador por vencer',
     description: 'Aviso cuando el carnet de un vigilador vence en 30, 15, 7 o 1 día (ABBA FISICA, legajos).',
+    roleFallback: 'Nadie hasta configurarlo',
+  },
+  'reporte-diario': {
+    label: 'Reporte diario de productividad',
+    description: 'Cada mañana a las 09:00 (lun–vie): actividad del último día hábil por persona y sector — jornada (asistencia), tiempo registrado en el CRM, contactos, cotizaciones, ventas, tareas, tickets, facturación y legajos. Pensado para la dirección.',
     roleFallback: 'Nadie hasta configurarlo',
   },
   'tickets-sin-atender': {

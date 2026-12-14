@@ -213,6 +213,11 @@ model Organization {
   secondaryColor             String       @default("#8b5cf6")
   domain                     String?      @unique
   crmName                    String       @default("CRM Pro")
+  // Reporte diario (Abba, dic. 2026): referencia de minutos registrados en el
+  // CRM por persona y día. Null = sin referencia (default). Es INFORMATIVA —
+  // el reporte la muestra como "debajo de la referencia", nunca como un
+  // incumplimiento automático. La define la dirección desde /reportes.
+  reporteUmbralMinutos       Int?
   // Rubro de la organización (ej. "seguridad", "marketing") — determina qué
   // módulos/plugins ve por defecto y qué tour de onboarding recibe. Lista
   // curada en src/lib/verticals.ts, a propósito NO es un enum de Prisma:
@@ -324,6 +329,8 @@ model Organization {
   vigiladores             Vigilador[]
   vigiladorTurnos         VigiladorTurno[]
   ajustesAbono            AjusteAbono[]
+  reportesDiarios         ReporteDiario[]
+  ticketDerivaciones      TicketDerivacion[]
   gastos                  Gasto[]
   tasks                   Task[]
   tickets                 Ticket[]
@@ -448,6 +455,20 @@ model ServicioRecurrente {
   // Invoice.paymentProvider al generar cada factura del abono.
   medioCobro String? // 'MERCADOPAGO' | 'WHOP' | 'MANUAL' | null
 
+  // ── Promociones y aumentos programados (Abba, dic. 2026) — aditivo ──
+  // Ej.: monitoreo 24 h a $34.990, 3 meses bonificados, paga desde el 4°.
+  // El servicio puede estar ACTIVO sin facturar todavía: el cron de
+  // facturación no genera nada antes de fechaPrimerCobro. Durante promoMeses
+  // (contados desde contratoInicio) cobra promoMonto (0 = bonificado, no se
+  // factura). Los aumentos programados viven en ServicioTramoPrecio. Ver
+  // montoVigente() en src/lib/servicios-recurrentes.ts.
+  descripcion      String?
+  condiciones      String?
+  promoMeses       Int?
+  promoMonto       Float?
+  fechaPrimerCobro DateTime?             @db.Date
+  tramos           ServicioTramoPrecio[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -458,6 +479,39 @@ model ServicioRecurrente {
   @@index([organizationId, estado])
   @@index([subProvider, subExternalId])
   @@index([organizationId, numeroAbonado])
+}
+
+// Aumento programado de un abono (Abba, dic. 2026): "desde tal fecha pasa a
+// $X". El monto vigente en un período es el del último tramo con
+// desde <= período; sin tramos, ServicioRecurrente.monto.
+model ServicioTramoPrecio {
+  id         String             @id @default(cuid())
+  servicioId String
+  servicio   ServicioRecurrente @relation(fields: [servicioId], references: [id], onDelete: Cascade)
+  desde      DateTime           @db.Date
+  monto      Float
+  nota       String?
+  createdAt  DateTime           @default(now())
+
+  @@index([servicioId, desde])
+}
+
+// Reporte diario de productividad (Abba, dic. 2026) — una foto por org y día
+// que arma el cron de las 09:00 con la actividad del día anterior. Se guarda
+// para poder consultar el histórico en /reportes sin recalcular.
+model ReporteDiario {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fecha          DateTime     @db.Date
+  data           Json
+  enviadoA       String[]     @default([])
+  enviadoAt      DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, fecha])
+  @@index([organizationId, fecha])
 }
 
 // Ajuste periódico del precio de un abono (ej. trimestral por IPC) —
@@ -596,9 +650,21 @@ model User {
   // header) — un ítem del feed (/api/notifications) cuenta como no-leído si
   // su fecha es POSTERIOR a esto. null = nunca lo tocó, todo se ve no-leído.
   notificationsReadAt DateTime?
+  // Jerarquía y sector (pedido de Abba, dic. 2026 — rol Gerente Comercial /
+  // Supervisor). NO es un Role nuevo a propósito: Role ordena permisos de
+  // módulo (canAccess) en ~100 rutas; esto es aparte y sólo decide de quién
+  // ve la ACTIVIDAD un supervisor (Mi día del equipo, reportes). Un
+  // supervisor ve a quienes tienen supervisorId = él (y los de ellos), no a
+  // todos los sectores. area: 'COMERCIAL' | 'ADMINISTRACION' | 'RRHH' |
+  // 'TECNICA' | 'SEGURIDAD_FISICA' (texto libre, lista en src/lib/areas.ts).
+  area                String?
+  supervisorId        String?
+  supervisor          User?        @relation("Supervision", fields: [supervisorId], references: [id], onDelete: SetNull)
+  supervisados        User[]       @relation("Supervision")
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
+  ticketDerivaciones       TicketDerivacion[]       @relation("DerivacionAutor")
   notes                    Note[]
   activityLogs             ActivityLog[]
   assignedClients          Client[]                 @relation("SellerClients")
@@ -1681,6 +1747,12 @@ model Ticket {
   updatedAt           DateTime             @updatedAt
   // Mismo criterio que Task.collaborators — ver TicketCollaborator.
   collaborators       TicketCollaborator[]
+  // Derivaciones entre sectores (Abba, dic. 2026): de qué área vino la
+  // solicitud y en qué área está ahora. Lista en src/lib/areas.ts. null =
+  // ticket anterior a esto o sin clasificar.
+  areaOrigen          String?
+  areaDestino         String?
+  derivaciones        TicketDerivacion[]
 
   @@unique([number, organizationId])
   @@index([organizationId, status])
@@ -1689,6 +1761,28 @@ model Ticket {
   @@index([empresaId])
   @@index([contactoId])
   @@index([satisfactionToken])
+}
+
+// Historial de derivaciones de un ticket entre sectores (Abba, dic. 2026):
+// cada vez que la solicitud pasa de un área/persona a otra queda una fila.
+// Con esto se mide cuántas solicitudes recibe cada sector y cuánto tarda en
+// resolverlas (desde la derivación hasta Ticket.resolvedAt).
+model TicketDerivacion {
+  id             String       @id @default(cuid())
+  ticketId       String
+  ticket         Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deArea         String?
+  aArea          String
+  aUserId        String?
+  nota           String?
+  autorId        String
+  autor          User         @relation("DerivacionAutor", fields: [autorId], references: [id])
+  createdAt      DateTime     @default(now())
+
+  @@index([ticketId])
+  @@index([organizationId, aArea, createdAt])
 }
 
 // Mismo patrón que TaskCollaborator — ver ese comentario.
@@ -1761,6 +1855,15 @@ model Empresa {
   // dueño asignado sigue viendo todo el resto del sistema igual que hoy.
   ownerId           String?
   owner             User?        @relation("EmpresaOwner", fields: [ownerId], references: [id])
+  // Estado comercial con semáforo (Abba, dic. 2026): 'LEAD' | 'NEGOCIACION' |
+  // 'ACTIVO' | 'NO_APTO'. null = se deriva en vivo (isCliente → ACTIVO,
+  // oportunidad abierta → NEGOCIACION, si no → LEAD), ver
+  // src/lib/estado-comercial.ts — así ninguna empresa existente necesita
+  // backfill y nada cambia para otras orgs hasta que alguien lo fije.
+  estadoComercial   String?
+  // Aviso interno que se muestra destacado al abrir la ficha ("no venderle
+  // sin seña", "deuda pendiente"). Nunca sale hacia el cliente.
+  alertaInterna     String?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 

@@ -4,6 +4,7 @@ import { puedeVerServicios } from '@/lib/finance-access'
 import { prisma } from '@/lib/db'
 import {
   montoMensualizado, sanitizeMoneda, clampDiaVencimiento, diasHastaFin, normalizarAbonado, normalizarDealer, normalizarModulos,
+  montoVigente, normalizarTramos,
   CICLO_LABEL, type Ciclo,
 } from '@/lib/servicios-recurrentes'
 import { argentinaDayStart, argentinaDayKey } from '@/lib/timezone'
@@ -53,6 +54,8 @@ export async function GET(req: NextRequest) {
         contratoInicio: true, contratoFin: true, estado: true, canalIngreso: true,
         subProvider: true, subStatus: true, subAuthUrl: true,
         serial: true, version: true, puestos: true, notas: true, numeroAbonado: true, dealer: true, modulos: true,
+        descripcion: true, condiciones: true, promoMeses: true, promoMonto: true, fechaPrimerCobro: true,
+        tramos: { select: { id: true, desde: true, monto: true, nota: true }, orderBy: { desde: 'asc' } },
         createdAt: true, updatedAt: true,
         empresa: { select: { id: true, name: true, isCliente: true } },
       },
@@ -66,6 +69,8 @@ export async function GET(req: NextRequest) {
         ...r,
         cicloLabel: CICLO_LABEL[r.ciclo as Ciclo] ?? r.ciclo,
         diasHastaFin: diasHastaFin(r.contratoFin, hoy),
+        // Precio de este mes (promoción / primer cobro / aumento programado).
+        montoHoy: montoVigente(r as any, hoy),
       }))
 
     // ── KPIs (sobre TODOS los abonos de la org, sin importar los filtros de
@@ -218,6 +223,13 @@ export async function POST(req: NextRequest) {
         numeroAbonado,
         dealer,
         modulos: normalizarModulos(b.modulos),
+        // Promoción, primer cobro y aumentos programados (Abba, dic. 2026).
+        descripcion: str(b.descripcion).slice(0, 2000) || null,
+        condiciones: str(b.condiciones).slice(0, 2000) || null,
+        promoMeses: Number.isFinite(Number(b.promoMeses)) && Number(b.promoMeses) > 0 ? Math.min(36, Math.round(Number(b.promoMeses))) : null,
+        promoMonto: b.promoMonto === '' || b.promoMonto == null || !(Number(b.promoMonto) >= 0) ? null : Number(b.promoMonto),
+        fechaPrimerCobro: parseFecha(b.fechaPrimerCobro),
+        tramos: { create: normalizarTramos(b.tramos) ?? [] },
       },
     })
 

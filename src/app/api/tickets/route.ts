@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, getCurrentUserAny } from '@/lib/auth'
 import { prisma } from '@/lib/db'
+import { areaPorRol } from '@/lib/areas'
 import { SLA_HOURS } from '@/lib/tickets'
 import { fireWebhook } from '@/lib/webhooks'
 import { notifyCollaboratorAdded } from '@/lib/collaborator-notifications'
@@ -134,7 +135,13 @@ export async function POST(req: NextRequest) {
     }
 
     const priorityValue = priority || 'MEDIA'
+    // Sector de origen (derivaciones internas, Abba dic. 2026): el de quien
+    // lo crea — User.area o, si no la tiene cargada, la de su rol.
+    const creador = await db.user.findUnique({ where: { id: payload.userId }, select: { area: true, role: true } })
+    const areaOrigen = creador?.area ?? areaPorRol(creador?.role ?? '') ?? null
+
     const ticketData = {
+      areaOrigen,
       title:          title.trim(),
       description:    description.trim(),
       priority:       priorityValue,

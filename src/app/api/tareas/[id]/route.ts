@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { notifyTaskAssignment } from '@/lib/task-notifications'
 import { notifyCollaboratorAdded } from '@/lib/collaborator-notifications'
 import { roleHasModule } from '@/lib/module-access'
+import { diasDeAtraso } from '@/lib/actividad'
 
 interface Params { params: { id: string } }
 
@@ -74,7 +75,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // es nuevo y avisarle sólo a ese.
     const existing = await db.task.findFirst({
       where: scopeWhere,
-      select: { id: true, status: true, assignedToId: true, createdById: true, collaborators: { select: { userId: true } } },
+      select: { id: true, status: true, dueDate: true, assignedToId: true, createdById: true, assignedTo: { select: { name: true } }, collaborators: { select: { userId: true } } },
     })
     if (!existing) return NextResponse.json({ error: 'Tarea no encontrada' }, { status: 404 })
     const existingCollabIds: string[] = existing.collaborators.map((c: { userId: string }) => c.userId)
@@ -162,6 +163,21 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       },
       include: INCLUDE,
     })
+
+    // Historial (Abba, dic. 2026 — tareas vencidas): quién la tenía antes de
+    // reasignarla y con cuánto atraso se resolvió quedan como comentario
+    // automático, así el responsable original no se pierde. Falla suave.
+    try {
+      const historial: string[] = []
+      if (isReassigning) historial.push(`Reasignada: antes la tenía ${existing.assignedTo?.name ?? 'otra persona'}, ahora ${task.assignedTo?.name ?? 'otra persona'}.`)
+      if (isCompleting && existing.dueDate) {
+        const atraso = diasDeAtraso(existing.dueDate)
+        if (atraso > 0) historial.push(`Resuelta con ${atraso} ${atraso === 1 ? 'día' : 'días'} de atraso (vencía el ${new Date(existing.dueDate).toISOString().slice(0, 10).split('-').reverse().join('/')}).`)
+      }
+      if (historial.length) {
+        await db.taskComment.createMany({ data: historial.map(content => ({ taskId: task.id, userId: payload.userId, content: `[Historial] ${content}` })) })
+      }
+    } catch (e) { console.error('[TAREA HISTORIAL]', e) }
 
     // Email al nuevo asignado — sólo cuando de verdad cambia a otra persona
     // (no cuando se re-guarda la misma). El disparo por CC es aparte y sólo
