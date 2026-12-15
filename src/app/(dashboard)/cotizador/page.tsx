@@ -270,12 +270,13 @@ export default function CotizadorPage() {
         })
         if (cancelled) return
         setCart(nextCart)
-        setSelectedEmpresaId(cot.empresaId ?? '')
+        const empId = cot.empresaId ?? cot.empresa?.id ?? ''
+        setSelectedEmpresaId(empId)
         setSelectedContactEmail(cot.recipientEmail ?? '')
         setSelectedContactName(cot.recipientName ?? '')
         // Cotización vieja sin cliente: ya no se puede repetir "suelta" — se
         // deja el nombre en el buscador para elegirlo o cargarlo de verdad.
-        if (!cot.empresaId) {
+        if (!empId) {
           setSelectedContactEmail(''); setSelectedContactName('')
           setContactSearch(cot.recipientName ?? '')
         }

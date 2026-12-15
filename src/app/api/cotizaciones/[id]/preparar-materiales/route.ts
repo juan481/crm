@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, canAccess } from '@/lib/auth'
 import { roleHasModule } from '@/lib/module-access'
+import { cotizacionScopeWhere } from '@/lib/cotizacion-access'
 import { prisma } from '@/lib/db'
 import { prepararEntregaDesdeCotizacion } from '@/lib/entregas'
 import type { Role } from '@/types'
@@ -19,10 +20,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     }
 
     const db = prisma as any
-    // Un SELLER sólo prepara material de sus propias cotizaciones (mismo
-    // criterio que el GET de cotizaciones/[id]).
+    const cotScope = await cotizacionScopeWhere(db, payload)
     const cot = await db.cotizacion.findFirst({
-      where: { id: params.id, organizationId: payload.orgId, ...(payload.role === 'SELLER' && { userId: payload.userId }) },
+      where: { id: params.id, organizationId: payload.orgId, ...(cotScope && { AND: [cotScope] }) },
       select: { id: true },
     })
     if (!cot) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 })

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCurrentUser, canAccess } from '@/lib/auth'
+import { getCurrentUser } from '@/lib/auth'
+import { puedeVerFacturacion } from '@/lib/finance-access'
+import { cotizacionScopeWhere } from '@/lib/cotizacion-access'
 import { prisma } from '@/lib/db'
 import { emitirFacturaDesdeCotizacion } from '@/lib/facturacion'
 import { getOfficialUsdRate } from '@/lib/exchange-rate'
@@ -13,9 +15,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const payload = await getCurrentUser()
     if (!payload) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-    // Facturación es ADMIN+ (mismo piso que el módulo `facturas`).
-    if (!canAccess(payload.role as Role, 'ADMIN')) {
-      return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
+    // Mismo criterio que el resto del módulo Facturación (ADMIN+, o cualquier
+    // rol con `facturas` habilitado, como ADMINISTRATIVO).
+    if (!(await puedeVerFacturacion(payload.orgId, payload.role as Role))) {
+      return NextResponse.json({ error: 'Sin permisos para emitir facturas' }, { status: 403 })
+    }
+
+    const db = prisma as any
+    const cotScope = await cotizacionScopeWhere(db, payload)
+    if (cotScope) {
+      const visible = await db.cotizacion.findFirst({
+        where: { id: params.id, organizationId: payload.orgId, AND: [cotScope] },
+        select: { id: true },
+      })
+      if (!visible) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 })
     }
 
     const body = await req.json().catch(() => ({}))
@@ -29,7 +42,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Si la cotización termina siendo ARS, este valor simplemente no se usa.
     const tcVendedor = await getOfficialUsdRate().then((r) => r.venta).catch(() => null)
 
-    const db = prisma as any
     const result = await db.$transaction(async (tx: any) => {
       const r = await emitirFacturaDesdeCotizacion(tx, params.id, payload.orgId, {
         dueDate,

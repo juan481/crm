@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, canAccess } from '@/lib/auth'
 import { roleHasModule } from '@/lib/module-access'
+import { cotizacionScopeWhere } from '@/lib/cotizacion-access'
 import { prisma } from '@/lib/db'
 import { isOrgEmailConfigured } from '@/lib/email'
 import { ajustarPipelineAlBorrarCotizacion } from '@/lib/cotizacion-pipeline'
@@ -15,17 +16,18 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     if (!canAccess(payload.role, 'SELLER') && !(await roleHasModule(payload.orgId, payload.role, 'cotizaciones'))) return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
 
     const db = prisma as any
+    const cotScope = await cotizacionScopeWhere(db, payload)
     const cotizacion = await db.cotizacion.findFirst({
       where:  {
         id: params.id,
         organizationId: payload.orgId,
-        ...(payload.role === 'SELLER' && { userId: payload.userId }),
+        ...(cotScope && { AND: [cotScope] }),
       },
       select: {
         id: true, ref: true, recipientName: true, recipientEmail: true,
         total: true, discount: true, finalTotal: true, currency: true, status: true, createdAt: true, notes: true,
         validityDays: true, ivaDiscriminado: true, priceMode: true, medioPago: true, medioPagoPct: true,
-        entregaGenerada: true, dealId: true,
+        entregaGenerada: true, dealId: true, empresaId: true,
         items: true,
         empresa: { select: { id: true, name: true, isCliente: true } },
         user:    { select: { id: true, name: true } },
@@ -81,11 +83,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (status !== undefined && !allowed.includes(status)) return NextResponse.json({ error: 'Estado inválido' }, { status: 400 })
 
     const db = prisma as any
+    const cotScope = await cotizacionScopeWhere(db, payload)
     const existing = await db.cotizacion.findFirst({
       where: {
         id: params.id,
         organizationId: payload.orgId,
-        ...(payload.role === 'SELLER' && { userId: payload.userId }),
+        ...(cotScope && { AND: [cotScope] }),
       },
       select: { id: true, dealId: true, items: true, empresaId: true, userId: true },
     })

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser } from '@/lib/auth'
 import { roleHasModule } from '@/lib/module-access'
+import { cotizacionScopeWhere } from '@/lib/cotizacion-access'
 import { prisma } from '@/lib/db'
 import { sendEmail, resolveOrgSmtpConfig } from '@/lib/email'
 import { computeQuoteTotals, medioPagoLabel, type QuoteTotals } from '@/lib/quote-totals'
@@ -157,12 +158,13 @@ export async function POST(req: NextRequest) {
     if (!pdfBase64)    return NextResponse.json({ error: 'PDF requerido' },           { status: 400 })
 
     const db = prisma as any
+    const cotScope = await cotizacionScopeWhere(db, payload)
 
     const cotizacion = await db.cotizacion.findFirst({
       where: {
         id: cotizacionId,
         organizationId: payload.orgId,
-        ...(payload.role === 'SELLER' && { userId: payload.userId }),
+        ...(cotScope && { AND: [cotScope] }),
       },
     })
     if (!cotizacion) return NextResponse.json({ error: 'Cotización no encontrada' }, { status: 404 })

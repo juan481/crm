@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, canAccess } from '@/lib/auth'
 import { roleHasModule } from '@/lib/module-access'
+import { cotizacionScopeWhere } from '@/lib/cotizacion-access'
 import { prisma } from '@/lib/db'
 import { computeQuoteTotals } from '@/lib/quote-totals'
 import { getOfficialUsdRate } from '@/lib/exchange-rate'
@@ -25,10 +26,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!to) return NextResponse.json({ error: 'Falta la moneda destino (ARS o USD)' }, { status: 400 })
 
     const db = prisma as any
+    const cotScope = await cotizacionScopeWhere(db, payload)
     const cot = await db.cotizacion.findFirst({
       where: {
         id: params.id, organizationId: payload.orgId,
-        ...(payload.role === 'SELLER' && { userId: payload.userId }),
+        ...(cotScope && { AND: [cotScope] }),
       },
     })
     if (!cot) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })

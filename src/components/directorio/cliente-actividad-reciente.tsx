@@ -29,6 +29,22 @@ const NOTA_META: Record<NotaTipo, { label: string; icon: React.ReactNode; color:
   SOPORTE:          { label: 'Soporte',     icon: <Headphones size={13} />,    color: '#ef4444' },
 }
 
+const COT_STATUS_LABEL: Record<string, string> = {
+  GUARDADA:  'Guardada',
+  ENVIADA:   'Enviada',
+  ACEPTADA:  'Aceptada',
+  RECHAZADA: 'Rechazada',
+  VENCIDA:   'Vencida',
+}
+
+// Nota creada automáticamente por POST /api/cotizador/send al guardar un
+// presupuesto ("Cotización PRESUP-XXXX generada por ..."). Como esta línea de
+// tiempo también lista las filas reales de `Cotizacion`, incluir esa nota
+// duplicaba cada presupuesto (2 cotizaciones = 4 ítems en Actividad reciente)
+// y seguía mostrando notas de presupuestos ya borrados. El registro completo
+// queda intacto más abajo en la sección Actividad (#notas).
+const AUTO_COTIZACION_NOTE_RE = /^Cotizaci[oó]n\s+(PRESUP-[A-Z0-9-]+)\s+generada\s+por\s+/i
+
 interface Item {
   id: string
   date: string
@@ -39,10 +55,10 @@ interface Item {
   onClick?: () => void
 }
 
-export function ClienteActividadReciente({ empresaId, onVerActividad, onVerCotizaciones }: {
+export function ClienteActividadReciente({ empresaId, onVerActividad, onVerCotizaciones: _onVerCotizaciones }: {
   empresaId: string
   onVerActividad: () => void
-  onVerCotizaciones: () => void
+  onVerCotizaciones?: () => void
 }) {
   const router = useRouter()
 
@@ -84,25 +100,41 @@ export function ClienteActividadReciente({ empresaId, onVerActividad, onVerCotiz
     // `origen`: nota traída de una oportunidad o de un contacto de la
     // empresa (ver src/lib/historial-cliente.ts).
     const notas = (notasData?.data ?? []) as Array<{ id: string; tipo: NotaTipo; content: string; createdAt: string; user: { name: string }; origen?: { tipo: string; label: string } }>
-    const cotizaciones = (cotizData?.data ?? []) as Array<{ id: string; ref: string; total: number; finalTotal?: number | null; currency: string; status: string; createdAt: string }>
+    const cotizaciones = (cotizData?.data ?? []) as Array<{ id: string; ref: string; total: number; finalTotal?: number | null; currency: string; status: string; createdAt: string; facturaEmitida?: { id: string; numeroInterno: string | null } | null }>
     const chats = (chatsData?.data ?? []) as Array<{ id: string; displayName: string | null; preview: string; lastMessageAt: string | null }>
 
-    const fromNotas: Item[] = notas.map((n) => {
-      const m = NOTA_META[n.tipo] ?? NOTA_META.NOTA
+    const cotRefs = new Set(cotizaciones.map((c) => c.ref.toUpperCase()))
+
+    const fromNotas: Item[] = notas
+      .filter((n) => {
+        const text = (n.content ?? '').trim()
+        if (AUTO_COTIZACION_NOTE_RE.test(text)) return false
+        if (n.tipo === 'ENVIO_COTIZACION') {
+          const refMatch = text.match(/\b(PRESUP-[A-Z0-9-]+)\b/i)
+          if (refMatch && cotRefs.has(refMatch[1].toUpperCase())) return false
+        }
+        return true
+      })
+      .map((n) => {
+        const m = NOTA_META[n.tipo] ?? NOTA_META.NOTA
+        return {
+          id: `nota-${n.id}`, date: n.createdAt, icon: m.icon, color: m.color,
+          title: `${m.label} · ${n.user?.name ?? ''}${n.origen ? ` · ${n.origen.tipo === 'oportunidad' ? 'en' : 'de'} ${n.origen.label}` : ''}`.trim(),
+          subtitle: n.content,
+          onClick: onVerActividad,
+        }
+      })
+
+    const fromCotizaciones: Item[] = cotizaciones.map((c) => {
+      const estadoLabel = COT_STATUS_LABEL[c.status] ?? c.status
+      const factLabel = c.facturaEmitida ? ` · Facturada${c.facturaEmitida.numeroInterno ? ` (${c.facturaEmitida.numeroInterno})` : ''}` : ''
       return {
-        id: `nota-${n.id}`, date: n.createdAt, icon: m.icon, color: m.color,
-        title: `${m.label} · ${n.user?.name ?? ''}${n.origen ? ` · ${n.origen.tipo === 'oportunidad' ? 'en' : 'de'} ${n.origen.label}` : ''}`.trim(),
-        subtitle: n.content,
-        onClick: onVerActividad,
+        id: `cot-${c.id}`, date: c.createdAt, icon: <FileText size={13} />, color: '#f59e0b',
+        title: `Cotización ${c.ref}`,
+        subtitle: `${formatMoneyExact(c.finalTotal ?? c.total, c.currency)} · ${estadoLabel}${factLabel}`,
+        onClick: () => router.push(`/cotizaciones/${c.id}`),
       }
     })
-
-    const fromCotizaciones: Item[] = cotizaciones.map((c) => ({
-      id: `cot-${c.id}`, date: c.createdAt, icon: <FileText size={13} />, color: '#f59e0b',
-      title: `Cotización ${c.ref}`,
-      subtitle: `${formatMoneyExact(c.finalTotal ?? c.total, c.currency)} · ${c.status}`,
-      onClick: onVerCotizaciones,
-    }))
 
     const fromChats: Item[] = chats
       .filter((c) => c.lastMessageAt)
@@ -118,7 +150,7 @@ export function ClienteActividadReciente({ empresaId, onVerActividad, onVerCotiz
     return [...fromNotas, ...fromCotizaciones, ...fromChats]
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 8)
-  }, [notasData, cotizData, chatsData, onVerActividad, onVerCotizaciones, router])
+  }, [notasData, cotizData, chatsData, onVerActividad, router])
 
   return (
     <div className="rounded-2xl p-4 space-y-3 lg:col-span-2" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>

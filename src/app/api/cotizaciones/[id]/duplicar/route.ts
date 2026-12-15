@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser, canAccess } from '@/lib/auth'
 import { roleHasModule } from '@/lib/module-access'
+import { cotizacionScopeWhere } from '@/lib/cotizacion-access'
 import { prisma } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
@@ -18,10 +19,11 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
 
     const db = prisma as any
+    const cotScope = await cotizacionScopeWhere(db, payload)
     const original = await db.cotizacion.findFirst({
       where: {
         id: params.id, organizationId: payload.orgId,
-        ...(payload.role === 'SELLER' && { userId: payload.userId }),
+        ...(cotScope && { AND: [cotScope] }),
       },
     })
     if (!original) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })

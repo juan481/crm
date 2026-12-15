@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Download, Mail, MessageCircle, CheckCircle2,
   Clock, Send, Building2, Calendar, DollarSign, FileText, XCircle, AlertTriangle, PackageCheck,
-  Copy, Repeat, User, Save, Pencil, Tag, CreditCard,
+  Copy, Repeat, User, Save, Pencil, Tag, CreditCard, Receipt,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
@@ -15,6 +16,7 @@ import { loadLogoForPdf, drawPdfHeader, drawValidityNote, drawNotesBox, drawBran
 import { computeQuoteTotals, medioPagoLabel } from '@/lib/quote-totals'
 import { sanitizePdfText } from '@/lib/pdf-text'
 import { useAuthStore } from '@/store/auth-store'
+import { useModuleAccess } from '@/hooks/use-module-access'
 import { AsignarClienteModal } from '@/components/cotizaciones/asignar-cliente-modal'
 import toast from 'react-hot-toast'
 import { cantidadPdf, sufijoPeriodoPdf } from '@/lib/quote-labels'
@@ -88,6 +90,8 @@ export default function CotizacionDetailPage() {
 
   const { user } = useAuthStore()
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN'
+  const hasFacturasModule = useModuleAccess('facturas')
+  const canFacturar = isAdmin || (user?.role === 'ADMINISTRATIVO' ? hasFacturasModule !== false : hasFacturasModule === true)
   // "¿Quién vendió esto?" — mismo criterio que Pipeline y el Cotizador
   // (pedido de Abba, Seba 2026-10-02). Vacío = no se toca el vendedor
   // actual; se manda junto con el próximo cambio de estado.
@@ -343,7 +347,13 @@ export default function CotizacionDetailPage() {
       const json = await res.json()
       if (!res.ok) { toast.error(json.error ?? 'Error'); return }
       toast.success(`Factura ${json.data.numeroInterno} emitida`)
-      router.push('/facturas')
+      qc.invalidateQueries({ queryKey: ['cotizacion', id] })
+      qc.invalidateQueries({ queryKey: ['cotizaciones'] })
+      if (data?.empresa?.id) {
+        qc.invalidateQueries({ queryKey: ['cotizaciones-empresa', data.empresa.id] })
+        qc.invalidateQueries({ queryKey: ['empresa', data.empresa.id] })
+      }
+      qc.invalidateQueries({ queryKey: ['invoices'] })
     } catch {
       toast.error('Error de conexión')
     } finally {
@@ -458,6 +468,10 @@ export default function CotizacionDetailPage() {
       setSellerId('')
       qc.invalidateQueries({ queryKey: ['cotizacion', id] })
       qc.invalidateQueries({ queryKey: ['cotizaciones'] })
+      if (data.empresa?.id) {
+        qc.invalidateQueries({ queryKey: ['cotizaciones-empresa', data.empresa.id] })
+        qc.invalidateQueries({ queryKey: ['empresa', data.empresa.id] })
+      }
       qc.invalidateQueries({ queryKey: ['deals'] })
     } catch {
       toast.error('Error de conexión')
@@ -527,11 +541,20 @@ export default function CotizacionDetailPage() {
                 {statusCfg.icon}{statusCfg.label}
               </span>
             </div>
-            <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
-              {data.empresa?.name
-                ? <span className="flex items-center gap-1"><Building2 size={11} />{data.empresa.name} · </span>
-                : null}
-              {data.recipientName} · {date}
+            <p className="text-sm flex items-center gap-1 flex-wrap" style={{ color: 'var(--color-text-muted)' }}>
+              {data.empresa?.id && data.empresa?.name ? (
+                <>
+                  <Link
+                    href={`/empresas/${data.empresa.id}`}
+                    className="inline-flex items-center gap-1 font-medium hover:underline"
+                    style={{ color: 'var(--color-primary)' }}
+                  >
+                    <Building2 size={11} />{data.empresa.name}
+                  </Link>
+                  <span>·</span>
+                </>
+              ) : null}
+              <span>{data.recipientName} · {date}</span>
             </p>
           </div>
         </div>
@@ -562,9 +585,24 @@ export default function CotizacionDetailPage() {
           >
             Pasar a {data.currency === 'USD' ? 'ARS' : 'USD'}
           </Button>
+          {!data.facturaEmitida && (
+            <Button variant="outline" size="sm" onClick={() => setAsignarOpen(true)} leftIcon={<Building2 size={13} />}>
+              {data.empresa?.id ? 'Cambiar cliente' : 'Asignar cliente'}
+            </Button>
+          )}
           {!data.empresa?.isCliente && (
             <Button variant="outline" size="sm" onClick={handleMarcarCliente} loading={markingCliente} leftIcon={<CheckCircle2 size={13} />}>
               Marcar como cliente
+            </Button>
+          )}
+          {data.status === 'ACEPTADA' && data.empresa?.id && !data.facturaEmitida && canFacturar && (
+            <Button size="sm" onClick={emitirFactura} loading={facturando} leftIcon={<Receipt size={13} />}>
+              Emitir factura
+            </Button>
+          )}
+          {data.facturaEmitida && canFacturar && (
+            <Button variant="outline" size="sm" onClick={() => router.push('/facturas')} leftIcon={<Receipt size={13} />}>
+              {data.facturaEmitida.numeroInterno ?? 'Ver factura'}
             </Button>
           )}
           {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
@@ -752,8 +790,8 @@ export default function CotizacionDetailPage() {
         </div>
       )}
 
-      {/* Aceptada pero sin cliente — no se puede facturar hasta asignarlo */}
-      {data.status === 'ACEPTADA' && !data.empresa?.id && (
+      {/* Sin cliente — no se puede facturar hasta asignarlo */}
+      {!data.empresa?.id && (
         <div className="rounded-2xl p-4 flex items-center justify-between gap-3 flex-wrap"
           style={{ border: '1px solid rgba(245,158,11,0.35)', background: 'rgba(245,158,11,0.08)' }}>
           <div className="flex items-center gap-3">
@@ -763,7 +801,7 @@ export default function CotizacionDetailPage() {
             <div>
               <p className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Falta asignar el cliente</p>
               <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
-                Para emitir la factura (y cobrarla en una o varias partes), la cotización tiene que estar a nombre de una empresa.
+                Para confirmar y emitir la factura (y cobrarla en una o varias partes), la cotización tiene que estar a nombre de una empresa.
               </p>
             </div>
           </div>
@@ -777,12 +815,16 @@ export default function CotizacionDetailPage() {
           cotizacionId={id}
           sugerido={data.recipientName ?? ''}
           onClose={() => setAsignarOpen(false)}
-          onDone={() => { setAsignarOpen(false); qc.invalidateQueries({ queryKey: ['cotizacion', id] }) }}
+          onDone={() => {
+            setAsignarOpen(false)
+            qc.invalidateQueries({ queryKey: ['cotizacion', id] })
+            qc.invalidateQueries({ queryKey: ['cotizaciones'] })
+          }}
         />
       )}
 
-      {/* Emitir factura — cotización aceptada con cliente asignado */}
-      {data.status === 'ACEPTADA' && data.empresa?.id && (
+      {/* Confirmar / Emitir factura — siempre visible con cliente asignado */}
+      {data.empresa?.id && (
         <div className="rounded-2xl p-4 flex items-center justify-between gap-3 flex-wrap"
           style={{ border: '1px solid var(--color-border)', background: 'var(--color-surface-raised)' }}>
           <div className="flex items-center gap-3">
@@ -794,22 +836,34 @@ export default function CotizacionDetailPage() {
               <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
                 {data.facturaEmitida
                   ? `Ya se emitió la factura ${data.facturaEmitida.numeroInterno ?? ''}.`
-                  : data.currency === 'USD'
-                    ? 'Genera la factura en ARS al TC BNA vendedor del día (registro interno, sin CAE de AFIP).'
-                    : 'Genera la factura (registro + numeración interna, sin CAE de AFIP) con las líneas y el total.'}
+                  : data.status !== 'ACEPTADA'
+                    ? 'Primero confirmá la cotización (pasa a Aceptada) para habilitar la emisión de la factura.'
+                    : !canFacturar
+                      ? 'Cotización confirmada — Administración ya puede emitir la factura.'
+                      : data.currency === 'USD'
+                        ? 'Genera la factura en ARS al TC BNA vendedor del día (registro interno, sin CAE de AFIP).'
+                        : 'Genera la factura (registro + numeración interna, sin CAE de AFIP) con las líneas y el total.'}
               </p>
-              <p className="text-xs mt-1" style={{ color: 'var(--color-text-subtle)' }}>
-                ¿Lo paga en partes? Emití la factura completa y en Facturación usá “Registrar pago” con el monto de cada parte — lo que falta queda en la cuenta corriente del cliente.
-              </p>
+              {canFacturar && !data.facturaEmitida && (
+                <p className="text-xs mt-1" style={{ color: 'var(--color-text-subtle)' }}>
+                  ¿Lo paga en partes? Emití la factura completa y en Facturación usá “Registrar pago” con el monto de cada parte — lo que falta queda en la cuenta corriente del cliente.
+                </p>
+              )}
             </div>
           </div>
           {data.facturaEmitida ? (
-            <Button variant="outline" onClick={() => router.push('/facturas')}>Ver en Facturación</Button>
-          ) : (
-            <Button variant="outline" onClick={emitirFactura} loading={facturando} leftIcon={<DollarSign size={15} />}>
+            canFacturar ? (
+              <Button variant="outline" onClick={() => router.push('/facturas')}>Ver en Facturación</Button>
+            ) : null
+          ) : data.status !== 'ACEPTADA' ? (
+            <Button onClick={() => updateStatus('ACEPTADA')} loading={updatingStatus} leftIcon={<CheckCircle2 size={15} />}>
+              Confirmar cotización
+            </Button>
+          ) : canFacturar ? (
+            <Button onClick={emitirFactura} loading={facturando} leftIcon={<DollarSign size={15} />}>
               Emitir factura
             </Button>
-          )}
+          ) : null}
         </div>
       )}
     </div>

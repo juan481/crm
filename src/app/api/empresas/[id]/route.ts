@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { ETAPAS_ABIERTAS, esEstadoComercial, estadoComercialEfectivo } from '@/lib/estado-comercial'
 import { relinkContactos } from '@/lib/directorio-link'
 import { roleHasModule } from '@/lib/module-access'
+import { cotizacionScopeWhere } from '@/lib/cotizacion-access'
 import { requestOrDelete } from '@/lib/deletion-requests'
 
 export const dynamic = 'force-dynamic'
@@ -54,13 +55,15 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     // links a cada módulo. Sólo conteos + lo último — el detalle vive en
     // cada pantalla.
     const scope = { organizationId: payload.orgId, empresaId: params.id }
+    const cotScope = await cotizacionScopeWhere(db, payload)
+    const cotWhere = cotScope ? { ...scope, AND: [cotScope] } : scope
     const [dealsAbiertos, cotizaciones, ticketsAbiertos, facturasPend, tareasPend, ultimasCot] = await Promise.all([
       db.deal.findMany({ where: { ...scope, stage: { in: ETAPAS_ABIERTAS } }, select: { id: true, title: true, stage: true, amount: true, currency: true }, orderBy: { updatedAt: 'desc' }, take: 5 }),
-      db.cotizacion.count({ where: scope }),
+      db.cotizacion.count({ where: cotWhere }),
       db.ticket.count({ where: { ...scope, status: { in: ['ABIERTO', 'EN_PROCESO', 'ESPERANDO'] } } }),
       db.invoice.findMany({ where: { ...scope, status: { in: ['PENDING', 'OVERDUE'] } }, select: { amount: true, currency: true } }),
       db.task.count({ where: { ...scope, status: { in: ['PENDIENTE', 'EN_CURSO'] } } }),
-      db.cotizacion.findMany({ where: scope, select: { id: true, ref: true, total: true, currency: true, status: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 3 }),
+      db.cotizacion.findMany({ where: cotWhere, select: { id: true, ref: true, total: true, currency: true, status: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 3 }),
     ])
     const resumen = {
       dealsAbiertos,
