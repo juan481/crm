@@ -60,6 +60,21 @@ export async function POST(req: NextRequest) {
       condicionIva:      primary.condicionIva      || secondary.condicionIva      || null,
       formaPagoHabitual: primary.formaPagoHabitual || secondary.formaPagoHabitual || null,
       ownerId:           primary.ownerId           || secondary.ownerId           || null,
+      // Abba, dic. 2026: tampoco se copiaban estos (proveedor, datos de
+      // pago, tipo de cliente, estado comercial y alerta interna).
+      tipoCliente:       primary.tipoCliente       || secondary.tipoCliente       || null,
+      esProveedor:       primary.esProveedor       || secondary.esProveedor,
+      cbu:               primary.cbu               || secondary.cbu               || null,
+      alias:             primary.alias             || secondary.alias             || null,
+      // Si una de las dos es cliente, el estado fijado a mano de la otra
+      // (p. ej. LEAD del prospecto duplicado) no debe pisar al derivado.
+      estadoComercial:   (primary.isCliente || secondary.isCliente)
+        ? (primary.isCliente ? primary.estadoComercial : secondary.estadoComercial) ?? null
+        : primary.estadoComercial || secondary.estadoComercial || null,
+      alertaInterna:     [primary.alertaInterna, secondary.alertaInterna]
+        .map((a: string | null) => a?.trim()).filter(Boolean)
+        .filter((a: any, i: number, arr: any[]) => arr.indexOf(a) === i)
+        .join(' · ') || null,
     }
 
     // Todo lo que cuelga de la secundaria se reasigna a la principal ANTES
@@ -74,6 +89,8 @@ export async function POST(req: NextRequest) {
     // también se corrige acá.
     const moveWhere = { empresaId: secondaryId, organizationId: payload.orgId }
     const moveData = { empresaId: primaryId }
+    const moveProvWhere = { proveedorId: secondaryId, organizationId: payload.orgId }
+    const moveProvData  = { proveedorId: primaryId }
 
     // Resultados por índice explícito, no por posición destructurada — con
     // 9 operaciones en la misma transacción, contar comas a mano para
@@ -88,12 +105,25 @@ export async function POST(req: NextRequest) {
       db.task.updateMany({ where: moveWhere, data: moveData }),               // 4
       db.ticket.updateMany({ where: moveWhere, data: moveData }),             // 5
       db.invoice.updateMany({ where: moveWhere, data: moveData }),            // 6
-      db.empresa.update({ where: { id: primaryId }, data: mergedData }),      // 7
-      db.empresa.delete({ where: { id: secondaryId } }),                     // 8
+      // Abba, dic. 2026: ServicioRecurrente y los usuarios del portal
+      // (User.empresaId) tienen onDelete:Cascade — sin moverlos, unificar
+      // borraba los abonos y los accesos al portal de la secundaria. El
+      // resto (compras, gastos, entregas, WhatsApp) quedaba huérfano.
+      db.servicioRecurrente.updateMany({ where: moveWhere, data: moveData }),   // 7
+      db.user.updateMany({ where: moveWhere, data: moveData }),                 // 8
+      db.entregaStock.updateMany({ where: moveWhere, data: moveData }),         // 9
+      db.whatsAppConversation.updateMany({ where: moveWhere, data: moveData }), // 10
+      db.compra.updateMany({ where: moveProvWhere, data: moveProvData }),       // 11
+      db.solicitudCompra.updateMany({ where: moveProvWhere, data: moveProvData }), // 12
+      db.gasto.updateMany({ where: moveProvWhere, data: moveProvData }),        // 13
+      // Pedidos de baja pendientes de la secundaria: ya no existe, se cierran.
+      db.deletionRequest.deleteMany({ where: { entityType: 'empresa', entityId: secondaryId, organizationId: payload.orgId, status: 'PENDING' } }), // 14
+      db.empresa.update({ where: { id: primaryId }, data: mergedData }),      // 15
+      db.empresa.delete({ where: { id: secondaryId } }),                     // 16
     ])
     const movedContactos = results[0]
     const movedInvoices  = results[6]
-    const updatedEmpresa = results[7]
+    const updatedEmpresa = results[15]
 
     return NextResponse.json({
       data: {
@@ -102,7 +132,7 @@ export async function POST(req: NextRequest) {
         createdAt:    updatedEmpresa.createdAt.toISOString(),
         updatedAt:    updatedEmpresa.updatedAt.toISOString(),
       },
-      message: `Empresas unificadas. ${movedContactos.count} contacto(s) y ${movedInvoices.count} factura(s) transferidos.`,
+      message: `Empresas unificadas. ${movedContactos.count} contacto(s), ${movedInvoices.count} factura(s) y ${results[7].count} servicio(s) transferidos.`,
     })
   } catch (error) {
     console.error('[EMPRESAS MERGE]', error)

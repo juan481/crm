@@ -594,12 +594,21 @@ export default function TareaDetailPage() {
             <p className="text-sm" style={{ color: 'var(--color-text)' }}>{task.empresa?.name ?? 'Sin empresa'}</p>
           </div>
         ) : (
-          <Select
-            label="Empresa (opcional)"
-            options={[{ value: '', label: 'Sin empresa' }, ...empresas.map(e => ({ value: e.id, label: e.name }))]}
-            value={(form as any).empresaId ?? ''}
-            onChange={e => upd('empresaId', e.target.value)}
-          />
+          <div>
+            <Select
+              label="Empresa (opcional)"
+              options={[{ value: '', label: 'Sin empresa' }, ...empresas.map(e => ({ value: e.id, label: e.name }))]}
+              value={(form as any).empresaId ?? ''}
+              onChange={e => upd('empresaId', e.target.value)}
+            />
+            {(form as any).empresaId && (
+              <Link href={`/empresas/${(form as any).empresaId}`}
+                className="inline-flex items-center gap-1 text-xs mt-1.5 hover:underline"
+                style={{ color: 'var(--color-primary)' }}>
+                <Building2 size={11} /> Ver ficha de la empresa
+              </Link>
+            )}
+          </div>
         )}
       </div>
 
@@ -610,13 +619,20 @@ export default function TareaDetailPage() {
         <span className="flex items-center gap-1"><Clock size={11} />{timeAgo(task.createdAt)}</span>
         {task.completedAt && <span className="flex items-center gap-1 text-emerald-400"><CheckSquare size={11} />Completada {timeAgo(task.completedAt)}</span>}
         {isOverdue && <span className="text-red-400 flex items-center gap-1"><Flag size={11} />Vencida desde {formatDate(task.dueDate!)}</span>}
-        {task.empresa && (
+        {/* Abba, dic. 2026: la empresa era texto suelto, parecía link y no
+            abría nada. Ahora lleva a la ficha (cliente o prospecto). El
+            técnico no tiene Empresas, para él queda como texto. */}
+        {task.empresa && (isTech ? (
           <span className="flex items-center gap-1" style={{ color: 'var(--color-primary)' }}>
             <Building2 size={11} />{task.empresa.name}
           </span>
-        )}
+        ) : (
+          <Link href={`/empresas/${task.empresa.id}`} className="flex items-center gap-1 hover:underline" style={{ color: 'var(--color-primary)' }}>
+            <Building2 size={11} />{task.empresa.name}
+          </Link>
+        ))}
         {task.deal && (
-          <Link href="/pipeline" className="flex items-center gap-1 hover:underline" style={{ color: 'var(--color-primary)' }}>
+          <Link href={`/pipeline?dealId=${task.deal.id}`} className="flex items-center gap-1 hover:underline" style={{ color: 'var(--color-primary)' }}>
             <TrendingUp size={11} />{task.deal.title}
           </Link>
         )}

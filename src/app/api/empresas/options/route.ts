@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
       orderBy: { name: 'asc' },
       // activity/city acá porque el picker de Comunicaciones filtra por
       // ambos campos client-side — el resto de los consumidores los ignora.
-      select: { id: true, name: true, city: true, activity: true, _count: { select: { contactos: true } } },
+      select: { id: true, name: true, city: true, activity: true, isCliente: true, _count: { select: { contactos: true } } },
     })
 
     return NextResponse.json({ data })

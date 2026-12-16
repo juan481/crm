@@ -180,7 +180,28 @@ export default function EmpresasPage() {
     enabled: showMerge,
     staleTime: 60_000,
   })
-  const allEmpresas: Pick<Empresa, 'id' | 'name' | '_count'>[] = allEmpresasData?.data ?? []
+  const allEmpresas: Pick<Empresa, 'id' | 'name' | 'isCliente' | '_count'>[] = allEmpresasData?.data ?? []
+  const etiquetaMerge = (e: Pick<Empresa, 'name' | 'isCliente' | '_count'>) =>
+    `${e.name}${e.isCliente ? ' · cliente' : ''}${e._count?.contactos ? ` (${e._count.contactos} contacto${e._count.contactos !== 1 ? 's' : ''})` : ''}`
+
+  // Abba, dic. 2026: unificar desde la selección de la lista. Con dos
+  // marcadas, la principal (la que se conserva) es la que ya es cliente;
+  // si ninguna o ambas lo son, la más antigua. Se puede invertir en el modal.
+  const abrirMergeDesdeSeleccion = () => {
+    const rows = empresas.filter(e => selectedIds.has(e.id))
+    if (rows.length !== 2) return
+    const [a, b] = rows
+    let primary = a, second = b
+    if (a.isCliente !== b.isCliente) {
+      primary = a.isCliente ? a : b
+      second  = a.isCliente ? b : a
+    } else if (new Date(b.createdAt).getTime() < new Date(a.createdAt).getTime()) {
+      primary = b; second = a
+    }
+    setMergePrimary(primary.id)
+    setMergeSecond(second.id)
+    setShowMerge(true)
+  }
 
   const empresas: Empresa[] = data?.data ?? []
   const total: number       = data?.total ?? 0
@@ -693,6 +714,11 @@ export default function EmpresasPage() {
             {selectedIds.size} empresa{selectedIds.size !== 1 ? 's' : ''} seleccionada{selectedIds.size !== 1 ? 's' : ''}
           </span>
           <div className="flex items-center gap-2 flex-wrap">
+            {selectedIds.size === 2 && (
+              <Button size="sm" variant="secondary" disabled={bulkUpdating} onClick={abrirMergeDesdeSeleccion}>
+                <Merge size={14} /> Unificar estas 2
+              </Button>
+            )}
             <Button size="sm" variant="secondary" disabled={bulkUpdating} onClick={() => handleBulkSetCliente(true)}>
               <UserCheck size={14} /> Marcar como cliente
             </Button>
@@ -876,7 +902,7 @@ export default function EmpresasPage() {
       <Modal open={showMerge} onClose={() => { setShowMerge(false); setMergePrimary(''); setMergeSecond('') }} title="Unificar empresas duplicadas" size="sm">
         <div className="space-y-4">
           <p className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
-            Seleccioná las dos empresas a unificar. La <strong>empresa principal</strong> conserva su nombre y sus datos tienen prioridad. Todo lo de la empresa a eliminar (contactos, facturas, tareas, oportunidades, tickets, cotizaciones y notas) pasa a la principal antes de borrarla — no se pierde nada.
+            Seleccioná las dos empresas a unificar. La <strong>empresa principal</strong> conserva su nombre y sus datos tienen prioridad. Todo lo de la empresa a eliminar (contactos, facturas, servicios, tareas, oportunidades, tickets, cotizaciones, notas, accesos al portal y compras) pasa a la principal antes de borrarla — no se pierde nada. Si una de las dos es cliente, conviene que sea la principal.
           </p>
 
           <div>
@@ -896,7 +922,7 @@ export default function EmpresasPage() {
               <option value="">— Seleccionar empresa principal —</option>
               {allEmpresas.map(e => (
                 <option key={e.id} value={e.id} disabled={e.id === mergeSecond}>
-                  {e.name} {e._count?.contactos ? `(${e._count.contactos} contacto${e._count.contactos !== 1 ? 's' : ''})` : ''}
+                  {etiquetaMerge(e)}
                 </option>
               ))}
             </select>
@@ -919,15 +945,32 @@ export default function EmpresasPage() {
               <option value="">— Seleccionar empresa a eliminar —</option>
               {allEmpresas.map(e => (
                 <option key={e.id} value={e.id} disabled={e.id === mergePrimary}>
-                  {e.name} {e._count?.contactos ? `(${e._count.contactos} contacto${e._count.contactos !== 1 ? 's' : ''})` : ''}
+                  {etiquetaMerge(e)}
                 </option>
               ))}
             </select>
           </div>
 
           {mergePrimary && mergeSecond && (
+            <button
+              type="button"
+              onClick={() => { setMergePrimary(mergeSecond); setMergeSecond(mergePrimary) }}
+              className="text-xs underline"
+              style={{ color: 'var(--color-primary)' }}
+            >
+              Invertir: conservar la otra
+            </button>
+          )}
+
+          {mergePrimary && mergeSecond && allEmpresas.find(e => e.id === mergeSecond)?.isCliente && !allEmpresas.find(e => e.id === mergePrimary)?.isCliente && (
+            <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', color: '#b45309' }}>
+              Ojo: vas a eliminar la que es cliente y conservar el prospecto. La principal queda marcada como cliente igual, pero se queda con el nombre del prospecto.
+            </div>
+          )}
+
+          {mergePrimary && mergeSecond && (
             <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', color: '#ef4444' }}>
-              La empresa "{allEmpresas.find(e => e.id === mergeSecond)?.name}" será <strong>eliminada permanentemente</strong>. Sus contactos pasarán a "{allEmpresas.find(e => e.id === mergePrimary)?.name}".
+              La empresa "{allEmpresas.find(e => e.id === mergeSecond)?.name}" será <strong>eliminada permanentemente</strong>. Todo lo suyo pasará a "{allEmpresas.find(e => e.id === mergePrimary)?.name}".
             </div>
           )}
 

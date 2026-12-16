@@ -42,6 +42,11 @@ export async function GET(req: NextRequest) {
     const status    = searchParams.get('status')
     const priority  = searchParams.get('priority')
     const category  = searchParams.get('category')
+    // Abba, dic. 2026: la bandeja de Soporte excluye RRHH (CVs y consultas
+    // laborales que entran por WhatsApp), que se ven en su propia vista.
+    const excludeCategory = (searchParams.get('excludeCategory') ?? '')
+      .split(',').map(c => c.trim()).filter(Boolean)
+    const wantStats = searchParams.get('stats') === '1'
     const clientId  = searchParams.get('clientId')
     const empresaId = searchParams.get('empresaId')
     const page  = Math.max(1, Number(searchParams.get('page')  ?? 1))
@@ -54,6 +59,7 @@ export async function GET(req: NextRequest) {
     if (status)    where.status    = status
     if (priority)  where.priority  = priority
     if (category)  where.category  = category
+    else if (excludeCategory.length) where.category = { notIn: excludeCategory }
     if (clientId)  where.clientId  = clientId
     if (empresaId) where.empresaId = empresaId
 
@@ -74,6 +80,21 @@ export async function GET(req: NextRequest) {
     if (andConditions.length) where.AND = andConditions
 
     const db = prisma as any
+
+    // Tira de estadísticas de /tickets: conteos reales, no los de la primera
+    // página (antes la UI contaba sobre los 50 tickets más recientes).
+    if (wantStats) {
+      const now = new Date()
+      const [abiertos, vencidos, esperando, resueltos, total] = await Promise.all([
+        db.ticket.count({ where: { ...where, status: { in: ['ABIERTO', 'EN_PROCESO'] } } }),
+        db.ticket.count({ where: { ...where, status: { notIn: ['RESUELTO', 'CERRADO'] }, slaDueAt: { lt: now } } }),
+        db.ticket.count({ where: { ...where, status: 'ESPERANDO' } }),
+        db.ticket.count({ where: { ...where, status: { in: ['RESUELTO', 'CERRADO'] } } }),
+        db.ticket.count({ where }),
+      ])
+      return NextResponse.json({ data: { abiertos, vencidos, esperando, resueltos, total } })
+    }
+
     const [tickets, total] = await Promise.all([
       db.ticket.findMany({ where, skip, take: limit, orderBy: { createdAt: 'desc' }, include: INCLUDE }),
       db.ticket.count({ where }),

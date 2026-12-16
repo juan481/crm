@@ -61,8 +61,12 @@ const CATEGORY_OPTIONS = [
   { value: 'BUG', label: 'Bug / Error' },
   { value: 'FACTURACION', label: 'Facturación' },
   { value: 'CONSULTA', label: 'Consulta' },
-  { value: 'RRHH', label: 'Recursos Humanos' },
 ]
+
+// Abba, dic. 2026: los tickets de RRHH (CVs y consultas laborales que deriva
+// el bot de WhatsApp) no son soporte técnico — tapaban la bandeja. Van en
+// su propia vista; la de Soporte los excluye. Se entra directo con ?vista=rrhh.
+type Vista = 'soporte' | 'rrhh'
 
 const PRIORITY_OPTIONS = [
   { value: 'MEDIA', label: 'Media' },
@@ -98,6 +102,25 @@ export default function TicketsPage() {
 
   const [statusFilter,   setStatusFilter]   = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
+  const [vista,          setVista]          = useState<Vista>('soporte')
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('vista') === 'rrhh') setVista('rrhh')
+  }, [])
+  const cambiarVista = (v: Vista) => {
+    setVista(v)
+    setCategoryFilter('')
+    const url = new URL(window.location.href)
+    if (v === 'rrhh') url.searchParams.set('vista', 'rrhh')
+    else url.searchParams.delete('vista')
+    window.history.replaceState(null, '', url.toString())
+  }
+  // Filtro de categoría que manda la vista (RRHH sólo / todo menos RRHH).
+  const vistaParams = () => {
+    const params = new URLSearchParams()
+    if (vista === 'rrhh') params.set('category', 'RRHH')
+    else params.set('excludeCategory', 'RRHH')
+    return params
+  }
   const [searchInput,    setSearchInput]    = useState('')
   const [search,         setSearch]         = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -153,11 +176,11 @@ export default function TicketsPage() {
   const users: Array<{ id: string; name: string; avatarUrl: string | null }> = usersData?.data ?? []
 
   const { data, isLoading } = useQuery<Ticket[]>({
-    queryKey: ['tickets', statusFilter, categoryFilter, search],
+    queryKey: ['tickets', vista, statusFilter, categoryFilter, search],
     queryFn: async () => {
-      const params = new URLSearchParams()
+      const params = vistaParams()
       if (statusFilter)       params.set('status',   statusFilter)
-      if (categoryFilter)     params.set('category', categoryFilter)
+      if (categoryFilter && vista === 'soporte') params.set('category', categoryFilter)
       if (search.length >= 2) params.set('search',   search)
       const res = await fetch(`/api/tickets?${params}`)
       if (!res.ok) throw new Error('Error al cargar tickets')
@@ -173,20 +196,34 @@ export default function TicketsPage() {
   // filtra la lista de abajo (si usaran `tickets`, filtrar por "Cerrado"
   // haría que "Abiertos" muestre 0 — confuso, no es lo que espera ver quien
   // está mirando el panorama general).
-  const { data: allTicketsData } = useQuery<Ticket[]>({
-    queryKey: ['tickets-stats'],
+  // Conteos calculados en el servidor (?stats=1) sobre todos los tickets de
+  // la vista — antes se contaban sobre los 50 más recientes nada más.
+  type Stats = { abiertos: number; vencidos: number; esperando: number; resueltos: number; total: number }
+  const { data: stats } = useQuery<Stats | null>({
+    queryKey: ['tickets-stats', vista],
     queryFn: async () => {
-      const res = await fetch('/api/tickets')
-      if (!res.ok) return []
+      const params = vistaParams()
+      params.set('stats', '1')
+      const res = await fetch(`/api/tickets?${params}`)
+      if (!res.ok) return null
       return res.json().then(j => j.data)
     },
     staleTime: 30 * 1000,
   })
-  const allTickets   = allTicketsData ?? []
-  const openCount    = allTickets.filter(t => t.status === 'ABIERTO' || t.status === 'EN_PROCESO').length
-  const overdueCount = allTickets.filter(isTicketOverdue).length
-  const waitingCount = allTickets.filter(t => t.status === 'ESPERANDO').length
-  const resolvedCount = allTickets.filter(t => t.status === 'RESUELTO' || t.status === 'CERRADO').length
+  // Total de RRHH para el contador de la pestaña, se vea la vista que se vea.
+  const { data: rrhhStats } = useQuery<Stats | null>({
+    queryKey: ['tickets-stats', 'rrhh'],
+    queryFn: async () => {
+      const res = await fetch('/api/tickets?category=RRHH&stats=1')
+      if (!res.ok) return null
+      return res.json().then(j => j.data)
+    },
+    staleTime: 30 * 1000,
+  })
+  const openCount     = stats?.abiertos  ?? 0
+  const overdueCount  = stats?.vencidos  ?? 0
+  const waitingCount  = stats?.esperando ?? 0
+  const resolvedCount = stats?.resueltos ?? 0
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -206,7 +243,7 @@ export default function TicketsPage() {
       const json = await res.json()
       if (!res.ok) { toast.error(json.error); return }
       toast.success(`Ticket #${json.data.number} creado`)
-      setForm(EMPTY_FORM)
+      setForm(vista === 'rrhh' ? { ...EMPTY_FORM, category: 'RRHH' } : EMPTY_FORM)
       setShowForm(false)
       qc.invalidateQueries({ queryKey: ['tickets'] })
       qc.invalidateQueries({ queryKey: ['tickets-stats'] })
@@ -220,19 +257,44 @@ export default function TicketsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text)]">Tickets de Soporte</h1>
+          <h1 className="text-2xl font-bold text-[var(--color-text)]">
+            {vista === 'rrhh' ? 'Tickets de RRHH' : 'Tickets de Soporte'}
+          </h1>
           <p className="text-sm text-[var(--color-text-muted)] mt-0.5">
-            Seguimiento de cada reclamo y consulta, con SLA y responsable asignado
+            {vista === 'rrhh'
+              ? 'CVs y consultas laborales — no se mezclan con soporte técnico'
+              : 'Seguimiento de cada reclamo y consulta, con SLA y responsable asignado'}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button variant="outline" leftIcon={<Link2 size={15} />} onClick={copySupportLink} title="Copiar el link para que un cliente abra su propio ticket">
             Link de soporte
           </Button>
-          <Button leftIcon={<Plus size={16} />} onClick={() => setShowForm(true)}>
+          <Button leftIcon={<Plus size={16} />} onClick={() => {
+            if (vista === 'rrhh') setForm(f => ({ ...f, category: 'RRHH' }))
+            setShowForm(true)
+          }}>
             Nuevo Ticket
           </Button>
         </div>
+      </div>
+
+      {/* Vista: Soporte (todo menos RRHH) / RRHH */}
+      <div role="tablist" className="inline-flex rounded-xl p-1 gap-1"
+        style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
+        {([
+          { v: 'soporte' as Vista, label: 'Soporte y consultas' },
+          { v: 'rrhh' as Vista, label: `RRHH${rrhhStats?.total ? ` (${rrhhStats.total})` : ''}` },
+        ]).map(t => (
+          <button key={t.v} type="button" role="tab" aria-selected={vista === t.v}
+            onClick={() => cambiarVista(t.v)}
+            className="px-3 py-1.5 text-sm rounded-lg font-medium transition-colors"
+            style={vista === t.v
+              ? { background: 'var(--color-primary)', color: '#fff' }
+              : { color: 'var(--color-text-muted)' }}>
+            {t.label}
+          </button>
+        ))}
       </div>
 
       {/* Tira de estadísticas — panorama fijo, no cambia con los filtros de
@@ -271,7 +333,9 @@ export default function TicketsPage() {
           />
         </div>
         <Select options={STATUS_OPTIONS} value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-40" />
-        <Select options={CATEGORY_OPTIONS} value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)} className="w-40" />
+        {vista === 'soporte' && (
+          <Select options={CATEGORY_OPTIONS} value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)} className="w-40" />
+        )}
         {hasFilters && (
           <span className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>
             {tickets.length} resultado{tickets.length !== 1 ? 's' : ''}
@@ -419,7 +483,7 @@ export default function TicketsPage() {
             />
             <Select
               label="Categoría"
-              options={CATEGORY_OPTIONS.slice(1)}
+              options={[...CATEGORY_OPTIONS.slice(1), { value: 'RRHH', label: 'Recursos Humanos' }]}
               value={form.category}
               onChange={e => setForm(f => ({ ...f, category: e.target.value as TicketCategory }))}
             />
