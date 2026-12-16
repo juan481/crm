@@ -33,6 +33,7 @@ type Resumen = {
   vencidas: TaskItem[]
   ticketsVencidos: { id: string; number: number; title: string; slaDueAt: string; assignedTo: { name: string } | null; empresa: { name: string } | null }[]
   agenda: TaskItem[]
+  contactados?: { key: string; nombre: string; href: string; hora: string; userName: string | null; tipo: string; notas: number }[]
 }
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
@@ -75,6 +76,7 @@ export function CentroDelDia({ esComercial }: { esComercial: boolean }) {
   const [foco, setFoco] = useState(hoy)
   const [ver, setVer] = useState('yo')
   const [diaAbierto, setDiaAbierto] = useState<string | null>(hoy)
+  const [verContactados, setVerContactados] = useState(false)
   const { desde, hasta } = rango(vista, foco)
 
   const { data, isLoading, isError } = useQuery<Resumen>({
@@ -110,7 +112,7 @@ export function CentroDelDia({ esComercial }: { esComercial: boolean }) {
   const kpis = ind ? [
     ...(esComercial ? [
       { label: 'Leads activos', value: ind.leadsActivos, icon: <Target size={16} />, href: '/pipeline' },
-      { label: 'Clientes contactados hoy', value: ind.clientesContactados, icon: <Phone size={16} /> },
+      { label: 'Clientes contactados hoy', value: ind.clientesContactados, icon: <Phone size={16} />, onClick: () => setVerContactados(v => !v) },
       { label: 'Cotizaciones hoy', value: ind.cotizacionesRealizadas, icon: <FileText size={16} />, href: '/cotizaciones' },
       { label: 'Cotizaciones enviadas hoy', value: ind.cotizacionesEnviadas, icon: <Send size={16} /> },
       { label: 'En negociación', value: ind.enNegociacion, icon: <Handshake size={16} />, href: '/pipeline' },
@@ -201,11 +203,40 @@ export function CentroDelDia({ esComercial }: { esComercial: boolean }) {
                   <p className="text-2xl font-bold mt-1 text-[var(--color-text)]" style={k.alerta ? { color: '#dc2626' } : undefined}>{k.value}</p>
                 </div>
               )
+              if ('onClick' in k && k.onClick) {
+                return (
+                  <button key={k.label} type="button" onClick={k.onClick} aria-expanded={verContactados}
+                    className="block text-left w-full hover:opacity-90">{contenido}</button>
+                )
+              }
               return k.href
                 ? <Link key={k.label} href={k.href} className="block hover:opacity-90">{contenido}</Link>
                 : <div key={k.label}>{contenido}</div>
             })}
         </div>
+        {verContactados && (
+          <div className="surface rounded-2xl p-4 mt-3">
+            <p className="text-sm font-semibold text-[var(--color-text)] mb-2">Contactados hoy</p>
+            {(data?.contactados?.length ?? 0) === 0 ? (
+              <p className="text-sm text-[var(--color-text-muted)]">
+                Todavía nada. Cuenta toda nota de llamada, reunión, chat, conversación o envío de cotización, y cualquier nota con minutos cargados.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--color-border)]">
+                {data!.contactados!.map(c => (
+                  <li key={c.key}>
+                    <Link href={c.href} className="flex items-center gap-3 py-2 text-sm hover:underline">
+                      <span className="text-[var(--color-text-muted)] tabular-nums w-11 shrink-0">{c.hora}</span>
+                      <span className="font-medium text-[var(--color-text)] flex-1 min-w-0 truncate">{c.nombre}</span>
+                      {c.notas > 1 && <span className="text-xs text-[var(--color-text-muted)]">{c.notas} notas</span>}
+                      {ver !== 'yo' && c.userName && <span className="text-xs text-[var(--color-text-muted)]">{c.userName}</span>}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Equipo (vista consolidada del gerente) */}

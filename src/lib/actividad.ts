@@ -16,6 +16,12 @@ import { argentinaDayKey, argentinaDateKeyToDayStart, argentinaTimeToInstant } f
 export const ABIERTAS = ['PENDIENTE', 'EN_CURSO']
 const ETAPAS_ABIERTAS = ['LEAD', 'CONTACTADO', 'PROPUESTA', 'NEGOCIACION']
 const TIPOS_CONTACTO = ['LLAMADA', 'REUNION', 'CHAT', 'CONVERSACION', 'ENVIO_COTIZACION']
+// Una nota cuenta como contacto si es de un tipo de contacto, o si la
+// persona le cargó minutos (Abba, 16/12: Seba carga sus WhatsApp a clientes
+// como "Nota" de 5 min — sumaban al tiempo pero no a "Clientes contactados").
+// Las notas sin minutos (internas, altas automáticas) siguen sin contar.
+const esContacto = (n: { tipo: string; estimatedMinutes?: number | null }) =>
+  TIPOS_CONTACTO.includes(n.tipo) || (n.estimatedMinutes ?? 0) > 0
 
 /** Medianoche UTC de una clave de día — así se guarda Task.dueDate. */
 export function dueDateDeDia(dayKey: string): Date {
@@ -103,6 +109,45 @@ export type IndicadoresPersona = {
   minutosRegistrados: number
 }
 
+export type ContactoDelDia = {
+  key: string; nombre: string; href: string; hora: string; userName: string | null; tipo: string; notas: number
+}
+
+/**
+ * Con quién se habló en el día (misma regla que el indicador "Clientes
+ * contactados"): una fila por empresa o contacto, con la última hora. Para
+ * que el número de Mi día se pueda abrir y ver (pedido de Seba, 16/12).
+ */
+export async function contactadosDelDia(
+  db: any, orgId: string, userIds: string[], dayKey = argentinaDayKey(),
+): Promise<ContactoDelDia[]> {
+  const { desde, hasta } = rangoDiaAR(dayKey)
+  const w = { organizationId: orgId, userId: { in: userIds }, createdAt: { gte: desde, lt: hasta } }
+  const base = { tipo: true, estimatedMinutes: true, createdAt: true, user: { select: { name: true } } }
+  const [emp, deal, cont] = await Promise.all([
+    db.empresaNota.findMany({ where: w, select: { ...base, empresa: { select: { id: true, name: true } } } }),
+    db.dealNota.findMany({ where: w, select: { ...base, deal: { select: { empresa: { select: { id: true, name: true } }, contacto: { select: { id: true, firstName: true, lastName: true } } } } } }),
+    db.directorioContactoNota.findMany({ where: w, select: { ...base, contacto: { select: { id: true, firstName: true, lastName: true } } } }),
+  ])
+  const m = new Map<string, ContactoDelDia & { _t: number }>()
+  const sumar = (n: any, key: string, nombre: string, href: string) => {
+    if (!esContacto(n)) return
+    const t = new Date(n.createdAt).getTime()
+    const prev = m.get(key)
+    const hora = new Date(n.createdAt).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    if (!prev) m.set(key, { key, nombre, href, hora, userName: n.user?.name ?? null, tipo: n.tipo, notas: 1, _t: t })
+    else { prev.notas++; if (t > prev._t) Object.assign(prev, { _t: t, hora, tipo: n.tipo, userName: n.user?.name ?? prev.userName }) }
+  }
+  const nomC = (c: any) => `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim() || 'Contacto'
+  for (const n of emp) if (n.empresa) sumar(n, `e:${n.empresa.id}`, n.empresa.name, `/empresas/${n.empresa.id}`)
+  for (const n of deal) {
+    if (n.deal?.empresa) sumar(n, `e:${n.deal.empresa.id}`, n.deal.empresa.name, `/empresas/${n.deal.empresa.id}`)
+    else if (n.deal?.contacto) sumar(n, `c:${n.deal.contacto.id}`, nomC(n.deal.contacto), `/contactos/${n.deal.contacto.id}`)
+  }
+  for (const n of cont) if (n.contacto) sumar(n, `c:${n.contacto.id}`, nomC(n.contacto), `/contactos/${n.contacto.id}`)
+  return Array.from(m.values()).sort((a, b) => b._t - a._t).map(({ _t, ...r }) => r)
+}
+
 /**
  * Indicadores de un grupo de personas para el día `dayKey` (los que son
  * "del día") y su estado actual (los que son "pendientes"). Devuelve el
@@ -159,18 +204,18 @@ export async function indicadores(
   for (const n of notasEmp) {
     const p = por[n.userId]; if (!p) continue
     p.minutosRegistrados += n.estimatedMinutes || 0
-    if (TIPOS_CONTACTO.includes(n.tipo)) contactados[n.userId].add(`e:${n.empresaId}`)
+    if (esContacto(n)) contactados[n.userId].add(`e:${n.empresaId}`)
   }
   for (const n of notasDeal) {
     const p = por[n.userId]; if (!p) continue
     p.minutosRegistrados += n.estimatedMinutes || 0
     const k = n.deal?.empresaId ? `e:${n.deal.empresaId}` : n.deal?.contactoId ? `c:${n.deal.contactoId}` : null
-    if (k && TIPOS_CONTACTO.includes(n.tipo)) contactados[n.userId].add(k)
+    if (k && esContacto(n)) contactados[n.userId].add(k)
   }
   for (const n of notasCont) {
     const p = por[n.userId]; if (!p) continue
     p.minutosRegistrados += n.estimatedMinutes || 0
-    if (TIPOS_CONTACTO.includes(n.tipo)) contactados[n.userId].add(`c:${n.contactoId}`)
+    if (esContacto(n)) contactados[n.userId].add(`c:${n.contactoId}`)
   }
   for (const id of userIds) por[id].clientesContactados = contactados[id].size
 

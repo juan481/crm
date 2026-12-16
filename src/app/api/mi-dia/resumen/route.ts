@@ -3,7 +3,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { argentinaDayKey } from '@/lib/timezone'
 import { usuariosVisibles } from '@/lib/equipo'
-import { indicadores, tareasVencidas, ticketsVencidos, agendaEntre } from '@/lib/actividad'
+import { indicadores, tareasVencidas, ticketsVencidos, agendaEntre, contactadosDelDia } from '@/lib/actividad'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,12 +38,13 @@ export async function GET(req: NextRequest) {
       userIds = [ver]
     }
 
-    const [ind, vencidas, ticketsSla, agenda, personas] = await Promise.all([
+    const [ind, vencidas, ticketsSla, agenda, personas, contactados] = await Promise.all([
       indicadores(db, payload.orgId, userIds, hoy),
       tareasVencidas(db, payload.orgId, userIds, hoy),
       ticketsVencidos(db, payload.orgId, userIds),
       agendaEntre(db, payload.orgId, userIds, desde, hasta),
       db.user.findMany({ where: { id: { in: visibles.ids } }, select: { id: true, name: true, role: true, area: true }, orderBy: { name: 'asc' } }),
+      contactadosDelDia(db, payload.orgId, userIds, hoy),
     ])
 
     const nombres = new Map(personas.map((p: any) => [p.id, p]))
@@ -63,6 +64,7 @@ export async function GET(req: NextRequest) {
       vencidas,
       ticketsVencidos: ticketsSla,
       agenda,
+      contactados,
     })
   } catch (error) {
     console.error('[MI DIA RESUMEN]', error)
