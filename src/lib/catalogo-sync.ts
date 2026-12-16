@@ -293,6 +293,50 @@ export async function syncCatalogFromGoogleSheet(
       }
     }
 
+    // Salto absurdo en el PRECIO público o gremio con el costo normal (Abba,
+    // 16/12): el toast los contaba ("11 producto(s)… mirá Depósito →
+    // Alertas") pero sólo se creaba alerta si el salto era en el costo, así
+    // que en Alertas no aparecía nada. Ahora también queda una PENDIENTE.
+    // costoAnterior = costoNuevo = costo vigente (aplicarla no toca el
+    // costo); precioNuevo sólo si el salto es del público, así "Aplicar"
+    // carga ese precio. El gremio no tiene columna en la alerta: va en la
+    // nota y se corrige en la planilla o a mano en el producto.
+    const precioAbsurdo = !!existing?.id && !cambioAbsurdo &&
+      (priceRes.conservado === 'absurdo' || gremioRes.conservado === 'absurdo')
+    if (precioAbsurdo) {
+      try {
+        const yaHay = await db.alertaCosto.findFirst({
+          where: { organizationId: orgId, productId: existing.id, estado: 'PENDIENTE' },
+          select: { id: true },
+        })
+        if (!yaHay) {
+          const costoVigente = (costoRes.valor ?? existing.costo ?? 0) as number
+          const fmt = (n: unknown) => typeof n === 'number' ? n.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : '—'
+          const partes: string[] = []
+          if (priceRes.conservado === 'absurdo') partes.push(`precio público: el CRM tiene ${fmt(existing.price)} y la planilla trae ${fmt(normalized.price)}`)
+          if (gremioRes.conservado === 'absurdo') partes.push(`precio gremio: el CRM tiene ${fmt(existing.precioGremio)} y la planilla trae ${fmt(normalized.precioGremio)}`)
+          const esPublico = priceRes.conservado === 'absurdo'
+          await db.alertaCosto.create({
+            data: {
+              organizationId: orgId,
+              productId: existing.id,
+              costoAnterior: costoVigente,
+              costoNuevo: costoVigente,
+              precioAnterior: (existing.price as number) ?? null,
+              precioNuevo: esPublico ? (normalized.price ?? null) : null,
+              variacionPct: esPublico
+                ? variacionPct(existing.price as number, normalized.price as number)
+                : variacionPct(existing.precioGremio as number, normalized.precioGremio as number),
+              origen: 'SYNC',
+              nota: `Salto de más de 500% en el ${partes.join('; ')}. Probable mezcla de monedas (USD/ARS) o error de carga: NO se actualizó. Corregí la planilla${esPublico ? ' o aplicá el precio nuevo si es correcto' : ' o cargá el precio gremio a mano en el producto si es correcto'}.`,
+            },
+          })
+        }
+      } catch (err) {
+        console.error('[CATALOGO SYNC] no se pudo crear la alerta de precio', normalized.sku, err)
+      }
+    }
+
     // Ya existe, ya vino de Sheets antes (no una migración desde
     // EXCEL_IMPORT) y ningún campo comparable cambió → nada que escribir.
     if (existing && existing.catalogSource === 'GOOGLE_SHEETS' && !hasRelevantChange(existing as Record<string, unknown>, candidate)) {

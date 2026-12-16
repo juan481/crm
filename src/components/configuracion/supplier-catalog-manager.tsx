@@ -183,7 +183,7 @@ export function SupplierCatalogManager() {
       const abs = result.preciosAbsurdosConservados ?? 0
       if (vac > 0 || abs > 0) {
         toast(
-          `${abs > 0 ? `${abs} producto(s) con un salto de costo absurdo (mezcla USD/ARS o error en la planilla) — NO se actualizaron, mirá Depósito → Alertas. ` : ''}` +
+          `${abs > 0 ? `${abs} producto(s) con un salto absurdo de costo o precio (mezcla USD/ARS o error en la planilla) — NO se actualizaron, quedaron pendientes en Depósito → Alertas. ` : ''}` +
           `${vac > 0 ? `${vac} producto(s) con el costo/precio vacío en la planilla — se conservó el valor anterior.` : ''}`,
           { icon: '⚠️', duration: 8000 },
         )

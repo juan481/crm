@@ -86,7 +86,13 @@ export function AlertasTab() {
       ) : (
         <div className="space-y-2">
           {alertas.map((a) => {
-            const sube = a.costoNuevo > a.costoAnterior
+            // Alerta de precio (el costo no cambió): mostrar el precio público
+            // si viene; si es sólo de gremio, los valores están en la nota.
+            const esDePrecio = a.costoNuevo === a.costoAnterior && !!a.nota
+            const deA = esDePrecio
+              ? (a.precioNuevo != null && a.precioAnterior != null ? { de: a.precioAnterior, a: a.precioNuevo, label: 'Precio' } : null)
+              : { de: a.costoAnterior, a: a.costoNuevo, label: '' }
+            const sube = deA ? deA.a > deA.de : a.variacionPct > 0
             const sospechosa = !!a.nota
             return (
               <div key={a.id} className="rounded-xl p-3" style={{ border: sospechosa ? '1px solid rgba(245,158,11,0.4)' : '1px solid var(--color-border)', background: sospechosa ? 'rgba(245,158,11,0.06)' : undefined }}>
@@ -104,11 +110,18 @@ export function AlertasTab() {
                   </div>
 
                   <div className="flex items-center gap-2 text-sm">
-                    <span style={{ color: 'var(--color-text-subtle)' }}>{formatMoneyExact(a.costoAnterior, a.product.currency)}</span>
-                    <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: sube ? '#ef4444' : '#10b981' }}>
-                      {sube ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
-                      {formatMoneyExact(a.costoNuevo, a.product.currency)}
-                    </span>
+                    {deA ? (
+                      <>
+                        {deA.label && <span className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>{deA.label}</span>}
+                        <span style={{ color: 'var(--color-text-subtle)' }}>{formatMoneyExact(deA.de, a.product.currency)}</span>
+                        <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: sube ? '#ef4444' : '#10b981' }}>
+                          {sube ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
+                          {formatMoneyExact(deA.a, a.product.currency)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>Precio gremio</span>
+                    )}
                     <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full" style={{ background: sospechosa ? 'rgba(245,158,11,0.15)' : sube ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.12)', color: sospechosa ? '#f59e0b' : sube ? '#ef4444' : '#10b981' }}>
                       {a.variacionPct > 0 ? '+' : ''}{a.variacionPct}%
                     </span>
@@ -123,14 +136,14 @@ export function AlertasTab() {
                           : { color: 'var(--color-text-muted)', border: '1px solid var(--color-border)' }}>
                         <X size={13} /> Descartar
                       </button>
-                      <button onClick={() => { if (!sospechosa || confirm('Esta alerta parece un error de moneda o de carga. ¿Aplicar el costo nuevo igual?')) act(a.id, 'aplicar') }}
+                      {deA && <button onClick={() => { if (!sospechosa || confirm(esDePrecio ? 'Esta alerta parece un error de moneda o de carga. ¿Aplicar el precio nuevo igual?' : 'Esta alerta parece un error de moneda o de carga. ¿Aplicar el costo nuevo igual?')) act(a.id, 'aplicar') }}
                         disabled={busyId === a.id}
                         className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg font-medium"
                         style={sospechosa
                           ? { color: '#f59e0b', border: '1px solid rgba(245,158,11,0.4)' }
                           : { background: 'var(--color-primary)', color: '#fff' }}>
                         <Check size={13} /> Aplicar
-                      </button>
+                      </button>}
                     </div>
                   ) : (
                     <span className="text-xs font-medium px-2 py-1 rounded-full" style={{ background: 'var(--color-surface-raised)', color: 'var(--color-text-muted)' }}>
