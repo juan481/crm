@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useRef } from 'react'
-import { Eye, EyeOff, Lock, User as UserIcon, Moon, Sun, Camera } from 'lucide-react'
+import Link from 'next/link'
+import { Eye, EyeOff, Lock, User as UserIcon, Moon, Sun, Camera, Bot } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Avatar } from '@/components/ui/avatar'
@@ -147,6 +148,15 @@ export default function MiPerfilPage() {
           <Button type="submit" loading={savingName}>Guardar cambios</Button>
         </div>
       </form>
+
+      <Link href="/mi-perfil/asistentes-ia" className="surface rounded-2xl p-6 flex items-center gap-3 hover:border-[var(--color-border-strong)] transition-colors">
+        <Bot size={16} className="text-[var(--color-text-muted)]" />
+        <div className="flex-1">
+          <h2 className="text-sm font-semibold text-[var(--color-text)]">Asistentes IA</h2>
+          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">Conectá Claude, ChatGPT o Gemini al CRM, mirá qué hicieron y revocá el acceso.</p>
+        </div>
+        <span className="text-xs font-medium text-[var(--color-primary)]">Abrir →</span>
+      </Link>
 
       <form onSubmit={handleChangePassword} className="surface rounded-2xl p-6 space-y-4">
         <div className="flex items-center gap-2">

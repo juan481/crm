@@ -80,8 +80,11 @@ function LoginForm() {
       // Log de acceso real en el servidor
       await fetch('/api/auth/log-login', { method: 'POST' }).catch(() => {})
 
-      // Redirección completa a dashboard
-      window.location.href = '/dashboard'
+      // Redirección completa: a dashboard, o de vuelta a la autorización de
+      // un asistente IA. `next` sólo se acepta para esa ruta interna, para
+      // que el login no sirva de redireccionador abierto.
+      const next = searchParams.get('next')
+      window.location.href = next && /^\/oauth\/authorize\?[^\\]*$/.test(next) && !next.startsWith('//') ? next : '/dashboard'
     })
   }
 

@@ -700,6 +700,8 @@ model User {
   deletionRequestsMade     DeletionRequest[]        @relation("DeletionRequestedBy")
   deletionRequestsResolved DeletionRequest[]        @relation("DeletionRequestResolvedBy")
   gastosCargados           Gasto[]                  @relation("GastoCreador")
+  mcpConexiones            McpConexion[]
+  mcpCodigos               McpCodigo[]
 
   @@index([organizationId])
   @@index([empresaId])
@@ -2869,4 +2871,115 @@ model ErrorLog {
   createdAt      DateTime @default(now())
 
   @@index([organizationId, createdAt])
+}
+
+// ─── Asistentes IA (servidor MCP) ────────────────────────────────────────
+// Claude, ChatGPT, Gemini, etc. se conectan a /api/mcp con OAuth 2.1. Cada
+// conexión es de UNA persona (su propio usuario del CRM) y desde UN
+// asistente; se puede revocar desde /asistentes-ia. Ver docs/MCP-ASISTENTES.md
+// y src/lib/mcp/*. Los tokens nunca se guardan en claro: sólo su SHA-256.
+
+// Asistente registrado como cliente OAuth. tipo DCR = se registró solo vía
+// /api/oauth/register (clientId aleatorio); CIMD = su clientId es la URL
+// https de su documento de metadata (lo bajamos y validamos nosotros).
+model McpCliente {
+  id              String        @id @default(cuid())
+  clientId        String        @unique
+  tipo            String // 'DCR' | 'CIMD'
+  nombre          String
+  redirectUris    String[]
+  authMethod      String        @default("none") // 'none' | 'client_secret_post' | 'client_secret_basic' | 'private_key_jwt'
+  secretHash      String?
+  jwksUri         String? // private_key_jwt (CIMD): de dónde bajar sus claves públicas
+  jwks            Json? // …o las claves incluidas en su documento
+  clientUri       String?
+  metadataVenceAt DateTime? // CIMD: cuándo volver a bajar el documento
+  registroIp      String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  conexiones      McpConexion[]
+  codigos         McpCodigo[]
+
+  @@index([tipo, createdAt])
+}
+
+// Código de autorización (un solo uso, vence a los 5 minutos).
+model McpCodigo {
+  id            String     @id @default(cuid())
+  codeHash      String     @unique
+  clienteId     String
+  cliente       McpCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  redirectUri   String
+  codeChallenge String
+  resource      String
+  scope         String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  conexionId    String? // la conexión que generó (para revocarla si el código se reusa)
+  createdAt     DateTime   @default(now())
+
+  @@index([expiresAt])
+}
+
+// Conexión = autorización vigente de una persona a un asistente.
+model McpConexion {
+  id               String     @id @default(cuid())
+  clienteId        String
+  cliente          McpCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asistente        String // nombre visible + dominio del redirect, ej. "Claude (claude.ai)"
+  scope            String
+  resource         String
+  accessTokenHash  String     @unique
+  accessExpiresAt  DateTime
+  refreshTokenHash String     @unique
+  refreshExpiresAt DateTime
+  prevRefreshHash  String?    @unique
+  rotadoAt         DateTime?
+  // Organización de trabajo elegida (sólo usuarios con más de una). Vence
+  // tras 12 h sin uso: el asistente vuelve a preguntar.
+  orgActivaId      String?
+  orgVenceAt       DateTime?
+  // Límite de uso (ventana fija por minuto y por día), atómico en la misma
+  // consulta que valida el token — ver src/lib/mcp/session.ts.
+  ventanaInicio    DateTime   @default(now())
+  ventanaCuenta    Int        @default(0)
+  diaInicio        DateTime   @default(now())
+  diaCuenta        Int        @default(0)
+  escrituraInicio  DateTime   @default(now())
+  escrituraCuenta  Int        @default(0)
+  lastUsedAt       DateTime?
+  lastIp           String?
+  revokedAt        DateTime?
+  revokedById      String?
+  revokedMotivo    String?
+  createdAt        DateTime   @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+// Registro de todo lo que hizo un asistente: quién, desde qué asistente, en
+// qué organización, con qué herramienta y el resultado. Sin FK a propósito
+// (mismo criterio que ErrorLog): la auditoría sobrevive a cualquier baja.
+model McpActividad {
+  id             String   @id @default(cuid())
+  conexionId     String
+  userId         String
+  organizationId String?
+  asistente      String
+  herramienta    String
+  tipo           String // 'lectura' | 'vista_previa' | 'escritura' | 'rechazo'
+  ok             Boolean  @default(true)
+  resumen        String?
+  entidadId      String?
+  confirmacion   String?  @unique // hash del código de confirmación: evita ejecutar dos veces
+  ip             String?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
+  @@index([conexionId, createdAt])
 }

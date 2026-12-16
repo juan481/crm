@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
 import { prisma } from '@/lib/db'
+import { getMcpContext, mcpAuthPayload } from '@/lib/mcp/context'
 import type { AuthPayload, Role } from '@/types'
 
 // Nombre de la cookie que guarda "en qué organización quiero operar" para un
@@ -154,6 +155,12 @@ async function resolveSession(): Promise<ResolvedSession | null> {
 // api/gremio/*), y getPortalUser() la envoltura scopeada por empresa para
 // /api/portal/*.
 export async function getCurrentUser(): Promise<AuthPayload | null> {
+  // Llamada de un asistente IA (/api/mcp): la identidad ya se validó contra la
+  // base en esta misma request (token vigente, usuario activo, organización no
+  // suspendida, rol interno) — ver src/lib/mcp/session.ts. Nunca cae a la
+  // cookie: dentro del contexto MCP sólo vale la persona dueña del token.
+  const mcp = getMcpContext()
+  if (mcp) return mcpAuthPayload(mcp)
   try {
     const resolved = await resolveSession()
     if (!resolved || resolved.homeSuspended) return null
@@ -179,6 +186,7 @@ export interface PortalUser {
 }
 
 export async function getPortalUser(): Promise<PortalUser | null> {
+  if (getMcpContext()) return null // los asistentes IA nunca operan como portal
   try {
     const resolved = await resolveSession()
     if (!resolved || resolved.homeSuspended) return null
@@ -201,6 +209,10 @@ export async function getPortalUser(): Promise<PortalUser | null> {
 // (`role === 'GREMIO'` o `canAccess(role, 'SELLER')`) — nunca usar esta
 // función sin un chequeo de rol propio inmediatamente después.
 export async function getCurrentUserAny(): Promise<AuthPayload | null> {
+  // Contexto MCP: los roles de portal nunca llegan a tener uno (se filtran al
+  // resolver la conexión), así que es el mismo payload que getCurrentUser().
+  const mcp = getMcpContext()
+  if (mcp) return mcpAuthPayload(mcp)
   try {
     const resolved = await resolveSession()
     if (!resolved || resolved.homeSuspended) return null
@@ -219,6 +231,7 @@ export interface FullSession {
 }
 
 export async function getCurrentUserFull(): Promise<FullSession | null> {
+  if (getMcpContext()) return null // sólo para el layout de páginas
   try {
     const resolved = await resolveSession()
     if (!resolved || resolved.homeSuspended || !resolved.org) return null
@@ -241,6 +254,9 @@ export interface PlatformAdminPayload {
 // organization.suspended, so the agency can always reach /admin even if its
 // own org were ever suspended by mistake — no lockout with no way out.
 export async function getPlatformAdmin(): Promise<PlatformAdminPayload | null> {
+  // Nunca vía asistente IA: el panel de plataforma (/admin) queda fuera de
+  // alcance aunque la persona sea platform admin.
+  if (getMcpContext()) return null
   try {
     const supabase = await createClient()
     const { data: { session } } = await supabase.auth.getSession()

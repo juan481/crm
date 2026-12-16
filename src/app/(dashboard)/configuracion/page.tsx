@@ -75,6 +75,14 @@ const settingsSections = [
     roles: ['SUPER_ADMIN', 'ADMIN'],
     color: '#0ea5e9',
   },
+  {
+    href: '/mi-perfil/asistentes-ia',
+    icon: <Bot size={24} />,
+    title: 'Asistentes IA',
+    description: 'Quién conectó Claude, ChatGPT o Gemini al CRM, qué hicieron y revocar accesos.',
+    roles: ['SUPER_ADMIN', 'ADMIN'],
+    color: '#14b8a6',
+  },
 ]
 
 export default function ConfiguracionPage() {

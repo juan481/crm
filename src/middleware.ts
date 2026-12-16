@@ -53,6 +53,10 @@ const PUBLIC_PATHS = [
   // DESPUÉS de que esta página ya cargó.
   '/portal/forgot-password',
   '/portal/reset-password',
+  // Conector MCP (asistentes IA): documentos de descubrimiento OAuth, públicos
+  // por definición (RFC 8414 / RFC 9728). /api/mcp y /api/oauth ya pasan por
+  // la regla general de /api (se autentican solos, con token Bearer).
+  '/.well-known',
 ]
 
 export async function middleware(req: NextRequest) {
@@ -141,7 +145,11 @@ export async function middleware(req: NextRequest) {
     // Portal de clientes: su propia pantalla de ingreso (magic link), no el
     // /login del CRM interno.
     const dest = pathname.startsWith('/portal') ? '/portal/login' : '/login'
-    return NextResponse.redirect(new URL(dest, req.url))
+    const url = new URL(dest, req.url)
+    // Conectar un asistente IA: después del login hay que volver a la
+    // pantalla de autorización con los mismos parámetros.
+    if (pathname === '/oauth/authorize') url.searchParams.set('next', pathname + req.nextUrl.search)
+    return NextResponse.redirect(url)
   }
 
   return supabaseResponse
