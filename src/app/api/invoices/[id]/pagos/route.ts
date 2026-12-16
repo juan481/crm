@@ -113,13 +113,17 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     // Comprobante al cliente — best-effort, después del commit (mismo
     // criterio que el PATCH de invoices/[id]). Lleva el monto de ESTE cobro
-    // y, si fue parcial, el saldo que queda.
-    waitUntil(
-      sendPaymentReceiptEmail({
-        invoiceId: params.id, organizationId: payload.orgId, metodo, detalle: detalle ?? null,
-        montoCobro: result.monto, saldoRestante: result.saldo,
-      }).catch((err) => console.error('[INVOICE PAGOS POST] sendPaymentReceiptEmail falló:', err)),
-    )
+    // y, si fue parcial, el saldo que queda. Se puede omitir con
+    // enviarComprobante: false (casilla del modal / asistentes IA); si no
+    // viene, se manda como siempre.
+    if (body.enviarComprobante !== false) {
+      waitUntil(
+        sendPaymentReceiptEmail({
+          invoiceId: params.id, organizationId: payload.orgId, metodo, detalle: detalle ?? null,
+          montoCobro: result.monto, saldoRestante: result.saldo,
+        }).catch((err) => console.error('[INVOICE PAGOS POST] sendPaymentReceiptEmail falló:', err)),
+      )
+    }
 
     if (result.pagada) {
       const inv = await prisma.invoice.findUnique({

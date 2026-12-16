@@ -93,14 +93,15 @@ export const herramientasFinanzas: ToolDef[] = [
     name: 'registrar_cobro',
     title: 'Registrar cobro',
     externo: true,
-    description: 'Registra un cobro (total o parcial) de una factura. Sin monto = cobra todo el saldo. Le manda el comprobante por mail al cliente, igual que la app.',
+    description: 'Registra un cobro (total o parcial) de una factura. Sin monto = cobra todo el saldo. enviar_comprobante decide si el cliente recibe el comprobante por mail: si el usuario no lo dijo, preguntale.',
     props: {
       factura_id: S.id,
       metodo: S.enumDe(MEDIO_PAGO_VALUES),
+      enviar_comprobante: { type: 'boolean', description: 'true = mail con el comprobante al cliente; false = se registra sin avisarle' },
       monto: S.monto,
       fecha: { ...S.fecha, description: 'AAAA-MM-DD, si no fue hoy' },
     },
-    required: ['factura_id', 'metodo'],
+    required: ['factura_id', 'metodo', 'enviar_comprobante'],
     async preview(a) {
       if (a.fecha && a.fecha > argentinaDayKey()) throw new ToolError('La fecha del cobro no puede ser futura.')
       const { data: f } = await llamar('GET /api/invoices/:id/pagos', { id: a.factura_id })
@@ -112,15 +113,15 @@ export const herramientasFinanzas: ToolDef[] = [
         `Cobro de ${plata(monto, f.currency)} por ${a.metodo}${a.fecha ? ` el ${a.fecha}` : ' hoy'}`,
         `Factura ${numeroFactura(f)} · ${f.empresa?.name ?? f.client?.name} · saldo actual ${plata(f.saldo, f.currency)}`,
         resto > 0 ? `Queda saldo ${plata(resto, f.currency)} (pago parcial).` : 'La factura queda PAGADA.',
-        'Se le envía el comprobante por mail al cliente.',
+        a.enviar_comprobante ? 'SE LE ENVÍA el comprobante por mail al cliente.' : 'NO se le avisa al cliente (sin mail).',
       ].join('\n')
     },
     async ejecutar(a) {
       const r = await llamar('POST /api/invoices/:id/pagos', {
-        id: a.factura_id, json: { metodo: a.metodo, monto: a.monto ?? null, fecha: a.fecha },
+        id: a.factura_id, json: { metodo: a.metodo, monto: a.monto ?? null, fecha: a.fecha, enviarComprobante: a.enviar_comprobante === true },
       })
       const d = r.data ?? {}
-      return { texto: `Cobro registrado (${plata(d.monto, d.currency)}). ${d.pagada ? 'Factura pagada.' : `Saldo restante ${plata(d.saldo, d.currency)}.`}`, entidadId: d.paymentId ?? a.factura_id }
+      return { texto: `Cobro registrado (${plata(d.monto, d.currency)}). ${d.pagada ? 'Factura pagada.' : `Saldo restante ${plata(d.saldo, d.currency)}.`} ${a.enviar_comprobante ? 'Comprobante enviado al cliente.' : 'Sin mail al cliente.'}`, entidadId: d.paymentId ?? a.factura_id }
     },
   },
   {

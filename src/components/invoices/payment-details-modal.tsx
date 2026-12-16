@@ -53,6 +53,7 @@ export function PaymentDetailsModal({
   const [detalle, setDetalle] = useState<PagoDetalle>(initialDetalle ?? {})
   const [montoStr, setMontoStr] = useState(String(round2(isEdit ? (initialMonto ?? amount) : saldoActual)))
   const [fecha, setFecha] = useState(hoyKey())
+  const [enviarComprobante, setEnviarComprobante] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploadingFoto, setUploadingFoto] = useState(false)
 
@@ -89,7 +90,7 @@ export function PaymentDetailsModal({
           })
         : await fetch(`/api/invoices/${invoiceId}/pagos`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ metodo, detalle, monto, fecha }),
+            body: JSON.stringify({ metodo, detalle, monto, fecha, enviarComprobante }),
           })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { toast.error(json.error ?? 'Error al guardar'); return }
@@ -196,6 +197,13 @@ export function PaymentDetailsModal({
                 className="text-xs" style={{ color: 'var(--color-text-muted)' }} />
             )}
           </div>
+        )}
+
+        {!isEdit && (
+          <label className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: 'var(--color-text)' }}>
+            <input type="checkbox" checked={enviarComprobante} onChange={(e) => setEnviarComprobante(e.target.checked)} />
+            Enviar el comprobante por mail al cliente
+          </label>
         )}
 
         <ModalFooter>
