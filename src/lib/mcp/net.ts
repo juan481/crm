@@ -37,14 +37,19 @@ export async function fetchJsonSeguro(urlStr: string, opts: { maxBytes?: number;
   const direcciones = await lookup(host, { all: true }).catch(() => [])
   if (!direcciones.length) throw new FetchSeguroError('El dominio no resuelve')
   if (direcciones.some((d) => ipPrivada(d.address))) throw new FetchSeguroError('El dominio apunta a una red interna')
-  const fija = direcciones[0]
+  const validadas = direcciones.map((d) => ({ address: d.address, family: d.family }))
 
   return new Promise((resolve, reject) => {
     const req = https.request({
       host, servername: host, path: `${url.pathname}${url.search}`, method: 'GET', port: 443,
       headers: { accept: 'application/json', 'user-agent': 'JustCRM-OAuth/1.0' },
-      // Conectar SÓLO a la IP ya validada (evita DNS rebinding).
-      lookup: (_h, _o, cb: any) => cb(null, fija.address, fija.family),
+      // Conectar SÓLO a las IPs ya validadas (evita DNS rebinding). Node 20+
+      // pide la resolución con { all: true } (happy eyeballs) y espera una
+      // lista; sin eso la conexión falla con "Invalid IP address".
+      lookup: (_h, o: any, cb: any) => {
+        if (o?.all) cb(null, validadas)
+        else cb(null, validadas[0].address, validadas[0].family)
+      },
       timeout: timeoutMs,
     }, (res) => {
       if (res.statusCode !== 200) { res.resume(); reject(new FetchSeguroError(`Respuesta ${res.statusCode}`)); return }
@@ -63,7 +68,10 @@ export async function fetchJsonSeguro(urlStr: string, opts: { maxBytes?: number;
       res.on('error', reject)
     })
     req.on('timeout', () => req.destroy(new FetchSeguroError('Tiempo agotado')))
-    req.on('error', (e) => reject(e instanceof FetchSeguroError ? e : new FetchSeguroError('No se pudo descargar')))
+    req.on('error', (e: any) => {
+      if (!(e instanceof FetchSeguroError)) console.error('[MCP] fetchJsonSeguro', host, e?.code, e?.message)
+      reject(e instanceof FetchSeguroError ? e : new FetchSeguroError(`No se pudo descargar (${e?.code ?? 'error de red'})`))
+    })
     req.end()
   })
 }
