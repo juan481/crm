@@ -221,6 +221,10 @@ model Organization {
   // Legajos (ej. [{ fila: 1, label: "Mañana", horaEntrada: "06:00", horaSalida: "14:00" }, ...]).
   // Null = usa las 4 filas estándar (06-14, 14-22, 22-06 dupla, 22-06 guardia).
   legajosFranjas             Json?
+  // Piso de horas mínimas de descanso entre el fin de una guardia y el inicio
+  // de la siguiente para un mismo vigilador (además de exigir como mínimo la
+  // misma cantidad de horas que duró el turno anterior). Default 8 hs.
+  descansoMinimoHoras        Int          @default(8)
   reporteUmbralMinutos       Int?
   // Rubro de la organización (ej. "seguridad", "marketing") — determina qué
   // módulos/plugins ve por defecto y qué tour de onboarding recibe. Lista
@@ -332,6 +336,7 @@ model Organization {
   commissionLedgers       CommissionLedger[]
   vigiladores             Vigilador[]
   vigiladorTurnos         VigiladorTurno[]
+  objetivosSeguridad      ObjetivoSeguridad[]
   ajustesAbono            AjusteAbono[]
   reportesDiarios         ReporteDiario[]
   ticketDerivaciones      TicketDerivacion[]
@@ -1893,6 +1898,7 @@ model Empresa {
   portalUsers           User[]                 @relation("PortalUser")
   whatsAppConversations WhatsAppConversation[]
   gremioClientes        GremioCliente[]
+  objetivosSeguridad    ObjetivoSeguridad[]
 
   @@index([organizationId])
   @@index([organizationId, name])
@@ -2862,18 +2868,43 @@ model VigiladorCurso {
   @@index([vigiladorId])
 }
 
+// Objetivo físico de vigilancia (ej. Petrosurco, Hotel Howard Johnson,
+// Terrenos La Loma - Casilla). Vinculable a una Empresa del directorio (una
+// misma Empresa puede tener más de un objetivo/sitio), con color identificatorio
+// y sus propias franjas horarias 24/7 (ej. 4 turnos de 6 hs vs 3 turnos de 8 hs).
+model ObjetivoSeguridad {
+  id             String           @id @default(cuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  nombre         String
+  color          String           @default("#3b82f6")
+  empresaId      String?
+  empresa        Empresa?         @relation(fields: [empresaId], references: [id], onDelete: SetNull)
+  franjas        Json
+  activo         Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  turnos         VigiladorTurno[]
+
+  @@index([organizationId, activo])
+  @@index([empresaId])
+}
+
 // Turno/asistencia del vigilador — mirror liviano de TurnoAsistencia (mismo
 // espíritu: fecha + entrada/salida + lugar), pero cargado a MANO por RRHH
 // (sin GPS, sin fichaje propio — el vigilador no entra al CRM, ver
 // comentario del modelo Vigilador). Sin integración con VigiControl en esta
 // primera versión.
 model VigiladorTurno {
-  id             String       @id @default(cuid())
+  id             String             @id @default(cuid())
   vigiladorId    String
-  vigilador      Vigilador    @relation(fields: [vigiladorId], references: [id], onDelete: Cascade)
+  vigilador      Vigilador          @relation(fields: [vigiladorId], references: [id], onDelete: Cascade)
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  fecha          DateTime     @db.Date
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  objetivoId     String?
+  objetivo       ObjetivoSeguridad? @relation(fields: [objetivoId], references: [id], onDelete: SetNull)
+  fecha          DateTime           @db.Date
   horaEntrada    DateTime?
   horaSalida     DateTime?
   lugarTrabajo   String?
@@ -2883,11 +2914,12 @@ model VigiladorTurno {
   fila           Int?
   observaciones  String?
   creadoPorId    String?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
   @@index([vigiladorId, fecha])
   @@index([organizationId])
+  @@index([organizationId, objetivoId, fecha])
 }
 
 // ─── Idempotencia de cron ──────────────────────────────────────────────────

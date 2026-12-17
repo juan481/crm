@@ -21,7 +21,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
       include: {
         documentos: { orderBy: { createdAt: 'desc' } },
         cursos: { orderBy: { fecha: 'desc' } },
-        turnos: { orderBy: { fecha: 'desc' }, take: 60 },
+        turnos: {
+          orderBy: { fecha: 'desc' },
+          take: 60,
+          include: { objetivo: { select: { id: true, nombre: true, color: true } } },
+        },
       },
     })
     if (!vigilador) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })

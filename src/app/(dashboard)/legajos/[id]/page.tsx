@@ -23,6 +23,7 @@ interface Curso { id: string; nombre: string; fecha: string | null }
 interface Turno {
   id: string; fecha: string; horaEntrada: string | null; horaSalida: string | null
   lugarTrabajo: string | null; observaciones: string | null
+  objetivo?: { id: string; nombre: string; color: string } | null
 }
 interface VigiladorDetail {
   id: string; nombre: string; apellido: string; dni: string
@@ -307,9 +308,21 @@ export default function LegajoDetailPage() {
           <div className="space-y-1.5">
             {data.turnos.map(t => (
               <div key={t.id} className="flex items-center justify-between gap-2 rounded-lg px-3 py-2" style={{ background: 'var(--color-surface-raised)' }}>
-                <div className="text-sm" style={{ color: 'var(--color-text)' }}>
-                  {fmtDate(t.fecha)} <span style={{ color: 'var(--color-text-muted)' }}>· {fmtTime(t.horaEntrada)} a {fmtTime(t.horaSalida)}</span>
-                  {t.lugarTrabajo && <span className="text-xs ml-2" style={{ color: 'var(--color-text-subtle)' }}>({t.lugarTrabajo})</span>}
+                <div className="text-sm flex items-center gap-2 flex-wrap" style={{ color: 'var(--color-text)' }}>
+                  <span>{fmtDate(t.fecha)}</span>
+                  <span style={{ color: 'var(--color-text-muted)' }}>· {fmtTime(t.horaEntrada)} a {fmtTime(t.horaSalida)}</span>
+                  {t.objetivo && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                      style={{ background: `${t.objetivo.color}20`, color: t.objetivo.color }}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: t.objetivo.color }} />
+                      {t.objetivo.nombre}
+                    </span>
+                  )}
+                  {t.lugarTrabajo && t.lugarTrabajo !== t.objetivo?.nombre && (
+                    <span className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>({t.lugarTrabajo})</span>
+                  )}
                 </div>
                 <button onClick={() => handleDeleteTurno(t.id)} className="text-[var(--color-text-subtle)] hover:text-red-400 shrink-0"><X size={14} /></button>
               </div>
