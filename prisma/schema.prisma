@@ -217,6 +217,10 @@ model Organization {
   // CRM por persona y día. Null = sin referencia (default). Es INFORMATIVA —
   // el reporte la muestra como "debajo de la referencia", nunca como un
   // incumplimiento automático. La define la dirección desde /reportes.
+  // Configuración opcional de filas/franjas de la grilla de turnos rotativos de
+  // Legajos (ej. [{ fila: 1, label: "Mañana", horaEntrada: "06:00", horaSalida: "14:00" }, ...]).
+  // Null = usa las 4 filas estándar (06-14, 14-22, 22-06 dupla, 22-06 guardia).
+  legajosFranjas             Json?
   reporteUmbralMinutos       Int?
   // Rubro de la organización (ej. "seguridad", "marketing") — determina qué
   // módulos/plugins ve por defecto y qué tour de onboarding recibe. Lista
@@ -2873,6 +2877,10 @@ model VigiladorTurno {
   horaEntrada    DateTime?
   horaSalida     DateTime?
   lugarTrabajo   String?
+  // Número de fila/franja dentro de la grilla mensual de turnos rotativos
+  // (/legajos/turnos) — permite distinguir dos puestos con el mismo horario
+  // (ej. fila 3 = 22:00-06:00 dupla vs fila 4 = 22:00-06:00 individual).
+  fila           Int?
   observaciones  String?
   creadoPorId    String?
   createdAt      DateTime     @default(now())

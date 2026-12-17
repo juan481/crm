@@ -2,25 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser } from '@/lib/auth'
 import { roleHasModule } from '@/lib/module-access'
 import { prisma } from '@/lib/db'
-import { argentinaDateKeyToDayStart, argentinaTimeToInstant } from '@/lib/timezone'
 import { isValidHoraStr, isValidDateKey } from '@/lib/asistencia-turnos'
+import { buildTurnoInstants } from '@/lib/legajos-turnos'
 
 export const dynamic = 'force-dynamic'
 
 interface Params { params: { id: string } }
 
-// Turno/asistencia cargado a mano por RRHH — no hay integración con
-// VigiControl en esta primera versión (ver comentario en VigiladorTurno,
-// schema.prisma). El listado completo ya viaja en GET /api/legajos/[id]
-// (últimos 30); este POST es sólo para agregar uno nuevo.
-//
-// `fecha` es una clave "YYYY-MM-DD" y `horaEntrada`/`horaSalida` son "HH:MM"
-// SUELTOS (no un datetime ya combinado) — se combinan server-side con
-// argentinaTimeToInstant(), igual criterio que /api/asistencia/turnos.
-// Combinarlos en el cliente con `new Date(`${fecha}T${hora}:00`)` (lo que
-// hacía la primera versión de este endpoint) se parsea como UTC en el
-// server (Vercel corre en UTC) — guardaba cualquier hora 3hs corrida
-// respecto de lo que RRHH tipeó (bug real, encontrado en code-review).
+// Turno/asistencia cargado a mano por RRHH — `fecha` es una clave "YYYY-MM-DD"
+// y `horaEntrada`/`horaSalida` son "HH:MM" sueltos. Si `horaSalida <= horaEntrada`
+// (ej. 22:00 a 06:00), `buildTurnoInstants` corre automáticamente la salida
+// al día siguiente en hora Argentina.
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const payload = await getCurrentUser()
@@ -32,24 +24,21 @@ export async function POST(req: NextRequest, { params }: Params) {
     const vigilador = await db.vigilador.findFirst({ where: { id: params.id, organizationId: payload.orgId }, select: { id: true } })
     if (!vigilador) return NextResponse.json({ error: 'Legajo no encontrado' }, { status: 404 })
 
-    const { fecha, horaEntrada, horaSalida, lugarTrabajo, observaciones } = await req.json()
+    const { fecha, horaEntrada, horaSalida, lugarTrabajo, observaciones, fila } = await req.json()
     if (!fecha || !isValidDateKey(fecha)) return NextResponse.json({ error: 'Fecha inválida' }, { status: 400 })
     if (horaEntrada && !isValidHoraStr(horaEntrada)) return NextResponse.json({ error: 'Hora de entrada inválida (formato HH:MM)' }, { status: 400 })
     if (horaSalida && !isValidHoraStr(horaSalida)) return NextResponse.json({ error: 'Hora de salida inválida (formato HH:MM)' }, { status: 400 })
 
-    const fechaDayStart = argentinaDateKeyToDayStart(fecha)
-    const toInstant = (horaStr: string) => {
-      const [h, m] = horaStr.split(':').map(Number)
-      return argentinaTimeToInstant(fechaDayStart, h, m)
-    }
+    const { fechaDayStart, entradaInstant, salidaInstant } = buildTurnoInstants(fecha, horaEntrada, horaSalida)
 
     const turno = await db.vigiladorTurno.create({
       data: {
         vigiladorId: params.id,
         organizationId: payload.orgId,
         fecha: fechaDayStart,
-        horaEntrada: horaEntrada ? toInstant(horaEntrada) : null,
-        horaSalida: horaSalida ? toInstant(horaSalida) : null,
+        horaEntrada: entradaInstant,
+        horaSalida: salidaInstant,
+        fila: typeof fila === 'number' && Number.isFinite(fila) ? Math.max(1, Math.floor(fila)) : null,
         lugarTrabajo: lugarTrabajo?.trim() || null,
         observaciones: observaciones?.trim() || null,
         creadoPorId: payload.userId,

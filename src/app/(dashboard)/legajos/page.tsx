@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, Fingerprint, Trash2, Pencil, AlertTriangle, Calendar } from 'lucide-react'
+import { Plus, Search, Fingerprint, Trash2, Pencil, AlertTriangle, Calendar, Clock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
@@ -101,9 +101,14 @@ export default function LegajosPage() {
             Control de personal de seguridad física — documentación, carnet y turnos
           </p>
         </div>
-        <Button leftIcon={<Plus size={16} />} onClick={() => setShowForm(true)}>
-          Nuevo legajo
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="secondary" leftIcon={<Clock size={16} />} onClick={() => router.push('/legajos/turnos')}>
+            Turnos rotativos
+          </Button>
+          <Button leftIcon={<Plus size={16} />} onClick={() => setShowForm(true)}>
+            Nuevo legajo
+          </Button>
+        </div>
       </div>
 
       <div className="max-w-sm">
