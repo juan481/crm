@@ -225,7 +225,7 @@ export default function GremioCarritoPage() {
   const showNewClientForm = clienteMode === 'NUEVO' || clientes.length === 0
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-w-3xl w-full mx-auto">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>Tu selección</h1>
         <span className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>

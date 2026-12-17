@@ -39,11 +39,11 @@ export function canAccess(userRole: Role, requiredRole: Role): boolean {
 }
 
 const ORG_BRANDING_SELECT = {
-  suspended: true, crmName: true, logoUrl: true, primaryColor: true, secondaryColor: true, vertical: true,
+  name: true, suspended: true, crmName: true, logoUrl: true, primaryColor: true, secondaryColor: true, vertical: true,
 } as const
 
 type OrgBranding = {
-  suspended: boolean; crmName: string; logoUrl: string | null
+  name: string; suspended: boolean; crmName: string; logoUrl: string | null
   primaryColor: string; secondaryColor: string; vertical: string | null
 }
 

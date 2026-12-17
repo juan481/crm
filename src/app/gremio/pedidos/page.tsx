@@ -36,7 +36,7 @@ export default function GremioPedidosPage() {
   const pedidos: PedidoRow[] = data?.data ?? []
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-w-3xl w-full mx-auto">
       <h1 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>Mis Pedidos</h1>
 
       {isLoading ? (

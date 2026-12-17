@@ -107,12 +107,12 @@ export default function GremioCatalogoPage() {
           onCategoryChange={setCategoryId}
           brand={brand}
           onBrandChange={setBrand}
-          className="grid grid-cols-1 gap-2"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-2"
         />
       )}
 
       {isLoading ? (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
         </div>
       ) : products.length === 0 ? (
@@ -121,7 +121,7 @@ export default function GremioCatalogoPage() {
           <p className="text-sm font-medium" style={{ color: 'var(--color-text-muted)' }}>No hay productos que coincidan</p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {products.map((p) => {
             const inCartQty = cartItems[p.id]?.quantity ?? 0
             const hasGremio = p.precioGremio != null

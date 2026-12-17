@@ -56,7 +56,7 @@ export default function GremioPedidoDetailPage() {
   const status = STATUS_LABELS[pedido.status] ?? STATUS_LABELS.PENDIENTE
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-w-3xl w-full mx-auto">
       <div className="flex items-center gap-3">
         <Link href="/gremio/pedidos" className="p-2 rounded-lg hover:bg-[var(--color-surface-raised)]">
           <ArrowLeft size={18} style={{ color: 'var(--color-text-muted)' }} />
