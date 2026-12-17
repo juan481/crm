@@ -21,6 +21,8 @@ interface NotifyOrderOpts {
   number: number
   buyerName: string
   buyerEmail: string
+  clienteNombre?: string | null
+  clienteLocalidad?: string | null
   items: OrderItem[]
   totalGremio: number
   totalPublico: number
@@ -45,8 +47,13 @@ async function doNotifyGremioOrder(opts: NotifyOrderOpts): Promise<void> {
     </tr>`
   ).join('')
 
+  const clienteBlock = opts.clienteNombre
+    ? `<p style="margin-top:6px;">Cliente / Obra del técnico: <strong>${escapeHtml(opts.clienteNombre)}</strong>${opts.clienteLocalidad ? ` (${escapeHtml(opts.clienteLocalidad)})` : ''}</p>`
+    : ''
+
   const html = `
     <p><strong>Pedido #${String(opts.number).padStart(3, '0')}</strong> — hecho por ${escapeHtml(opts.buyerName)} (${escapeHtml(opts.buyerEmail)}) desde el portal Gremio.</p>
+    ${clienteBlock}
     <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px;">
       <thead>
         <tr style="background:#f8fafc;">

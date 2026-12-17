@@ -14,6 +14,7 @@ export interface GremioCartItem {
   name: string
   precioGremio: number
   precioPublico: number
+  ivaPct?: number | null
   currency: string
   quantity: number
 }

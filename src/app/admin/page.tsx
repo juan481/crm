@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, Users, ShieldOff, ShieldCheck, Plus, Gauge, RefreshCw } from 'lucide-react'
+import { Building2, Users, ShieldOff, ShieldCheck, Plus, Gauge, RefreshCw, Globe } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Modal, ModalFooter } from '@/components/ui/modal'
@@ -42,6 +42,9 @@ interface DiagResult {
 export default function AdminOrganizationsPage() {
   const qc = useQueryClient()
   const [actionOrg, setActionOrg] = useState<AdminOrg | null>(null)
+  const [domainOrg, setDomainOrg] = useState<AdminOrg | null>(null)
+  const [domainValue, setDomainValue] = useState('')
+  const [savingDomain, setSavingDomain] = useState(false)
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
@@ -90,6 +93,27 @@ export default function AdminOrganizationsPage() {
     toast.success(org.suspended ? 'Organización reactivada' : 'Organización suspendida')
     qc.invalidateQueries({ queryKey: ['admin-organizations'] })
     setActionOrg(null)
+  }
+
+  const saveDomain = async () => {
+    if (!domainOrg) return
+    setSavingDomain(true)
+    try {
+      const res = await fetch(`/api/admin/organizations/${domainOrg.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: domainValue.trim() || null }),
+      })
+      const json = await res.json()
+      if (!res.ok) { toast.error(json.error ?? 'Error al guardar dominio'); return }
+      toast.success(json.data.domain ? `Dominio actualizado: ${json.data.domain}` : 'Dominio quitado')
+      qc.invalidateQueries({ queryKey: ['admin-organizations'] })
+      setDomainOrg(null)
+    } catch {
+      toast.error('Error de conexión')
+    } finally {
+      setSavingDomain(false)
+    }
   }
 
   const createOrg = async () => {
@@ -222,17 +246,26 @@ export default function AdminOrganizationsPage() {
                     {org.suspended && org.suspendedAt && <p>Suspendida desde {formatDate(org.suspendedAt)}</p>}
                   </div>
                 </div>
-                <button
-                  onClick={() => setActionOrg(org)}
-                  className={`p-2 rounded-lg transition-all ${
-                    org.suspended
-                      ? 'text-[var(--color-text-subtle)] hover:bg-emerald-500/10 hover:text-emerald-400'
-                      : 'text-[var(--color-text-subtle)] hover:bg-amber-500/10 hover:text-amber-400'
-                  }`}
-                  title={org.suspended ? 'Reactivar' : 'Suspender'}
-                >
-                  {org.suspended ? <ShieldCheck size={16} /> : <ShieldOff size={16} />}
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => { setDomainOrg(org); setDomainValue(org.domain ?? '') }}
+                    className="p-2 rounded-lg transition-all text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-primary)]"
+                    title="Configurar dominio propio"
+                  >
+                    <Globe size={16} />
+                  </button>
+                  <button
+                    onClick={() => setActionOrg(org)}
+                    className={`p-2 rounded-lg transition-all ${
+                      org.suspended
+                        ? 'text-[var(--color-text-subtle)] hover:bg-emerald-500/10 hover:text-emerald-400'
+                        : 'text-[var(--color-text-subtle)] hover:bg-amber-500/10 hover:text-amber-400'
+                    }`}
+                    title={org.suspended ? 'Reactivar' : 'Suspender'}
+                  >
+                    {org.suspended ? <ShieldCheck size={16} /> : <ShieldOff size={16} />}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -258,6 +291,31 @@ export default function AdminOrganizationsPage() {
           >
             {actionOrg?.suspended ? 'Reactivar' : 'Suspender'}
           </Button>
+        </ModalFooter>
+      </Modal>
+
+      <Modal
+        open={!!domainOrg}
+        onClose={() => setDomainOrg(null)}
+        title={`Dominio propio — ${domainOrg?.name ?? ''}`}
+        size="sm"
+      >
+        <div className="space-y-3 mb-4">
+          <Input
+            label="Dominio o subdominio"
+            placeholder="Ej. gremio.abbaseguridad.com.ar o abbaseguridad.com.ar"
+            value={domainValue}
+            onChange={(e) => setDomainValue(e.target.value)}
+          />
+          <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
+            Cuando entren por este dominio (o cualquier subdominio suyo, como <code>gremio.</code> o <code>tecnicos.</code>),
+            la raíz redirige directo al login con la marca de esta organización en lugar de la landing de JustCRM.
+            Recordá sumar el dominio en <b>Vercel → Domains</b>, <b>Supabase Auth → Redirect URLs</b> y <b>Cloudflare Turnstile</b>.
+          </p>
+        </div>
+        <ModalFooter>
+          <Button variant="ghost" onClick={() => setDomainOrg(null)}>Cancelar</Button>
+          <Button loading={savingDomain} onClick={saveDomain}>Guardar dominio</Button>
         </ModalFooter>
       </Modal>
 

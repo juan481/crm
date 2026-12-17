@@ -100,6 +100,7 @@ const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
       { label: 'Gestionar catálogo', href: '/catalogo/gestion', icon: <Package size={17} />, roles: ['TECHNICIAN', 'SELLER', 'HR'], moduleId: 'catalogo-gestion' },
       { label: 'Empresas y clientes', href: '/empresas', icon: <Building2 size={17} />, roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER', 'HR', 'TECHNICIAN'], moduleId: 'empresas', alsoModuleIds: ['clientes'] },
       { label: 'Contactos',    href: '/contactos',    icon: <UserCircle2 size={17} />,     roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER', 'HR', 'TECHNICIAN'], moduleId: 'contactos' },
+      { label: 'Portal Gremio', href: '/portal-gremio', icon: <Users size={17} />,         roles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'], moduleId: 'portal-gremio' },
     ],
   },
   {

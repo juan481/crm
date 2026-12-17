@@ -23,10 +23,10 @@ export async function GET() {
       where: {
         organizationId: payload.orgId,
         status: { not: 'DELETED' },
-        // GREMIO/SUPPORT_EXTERNAL son carriles laterales (portales sin
+        // GREMIO/CLIENTE/SUPPORT_EXTERNAL son carriles laterales (portales sin
         // acceso al CRM interno) — nunca deben aparecer en pickers de
         // asignación de Tareas/Tickets/RRHH que consumen este endpoint.
-        role: { notIn: ['GREMIO', 'SUPPORT_EXTERNAL'] },
+        role: { notIn: ['GREMIO', 'CLIENTE', 'SUPPORT_EXTERNAL'] },
       },
       select: {
         id:        true,

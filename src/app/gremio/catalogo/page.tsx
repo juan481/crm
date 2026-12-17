@@ -73,8 +73,15 @@ export default function GremioCatalogoPage() {
   const totalPages: number = data?.totalPages ?? 1
 
   const handleAdd = (p: Product) => {
-    if (p.precioGremio == null) return
-    addItem({ productId: p.id, sku: p.sku ?? null, name: p.name, precioGremio: p.precioGremio, precioPublico: p.price, currency: p.currency }, 1)
+    addItem({
+      productId: p.id,
+      sku: p.sku ?? null,
+      name: p.name,
+      precioGremio: p.precioGremio ?? p.price,
+      precioPublico: p.price,
+      ivaPct: p.ivaPct ?? null,
+      currency: p.currency,
+    }, 1)
     toast.success(`${p.name} agregado al carrito`)
   }
 
@@ -158,7 +165,7 @@ export default function GremioCatalogoPage() {
                         <Minus size={12} />
                       </button>
                       <span className="text-sm font-bold" style={{ color: 'var(--color-text)' }}>{inCartQty}</span>
-                      <button onClick={(e) => { e.stopPropagation(); addItem({ productId: p.id, sku: p.sku ?? null, name: p.name, precioGremio: p.precioGremio ?? p.price, precioPublico: p.price, currency: p.currency }, 1) }} className="w-7 h-7 rounded-lg flex items-center justify-center gradient-bg text-white">
+                      <button onClick={(e) => { e.stopPropagation(); addItem({ productId: p.id, sku: p.sku ?? null, name: p.name, precioGremio: p.precioGremio ?? p.price, precioPublico: p.price, ivaPct: p.ivaPct ?? null, currency: p.currency }, 1) }} className="w-7 h-7 rounded-lg flex items-center justify-center gradient-bg text-white">
                         <Plus size={12} />
                       </button>
                     </div>

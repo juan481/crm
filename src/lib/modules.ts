@@ -53,6 +53,7 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
   { id: 'cotizador',      label: 'Cotizador',       defaultRoles: ['SUPER_ADMIN', 'ADMIN', 'SELLER'],                          minRole: 'TECHNICIAN' },
   { id: 'cotizaciones',   label: 'Cotizaciones',    defaultRoles: ['SUPER_ADMIN', 'ADMIN', 'SELLER'],                          minRole: 'TECHNICIAN' },
   { id: 'catalogo',       label: 'Catálogo',        defaultRoles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'],        minRole: 'TECHNICIAN' },
+  { id: 'portal-gremio',  label: 'Portal Gremio',   defaultRoles: ['SUPER_ADMIN', 'ADMIN', 'ADMINISTRATIVO', 'SELLER'],        minRole: 'SELLER' },
   // "Catálogo · cargar productos y stock" — permiso separado de sólo ver el
   // catálogo. Habilita /catalogo/gestion + las APIs de alta/edición de
   // productos y ajuste de stock. Default ADMIN+.
@@ -157,6 +158,7 @@ export const MODULE_ROUTES: Record<string, string> = {
   'catalogo-gestion': '/catalogo/gestion',
   cotizador: '/cotizador',
   cotizaciones: '/cotizaciones',
+  'portal-gremio': '/portal-gremio',
   pipeline: '/pipeline',
   empresas: '/empresas',
   contactos: '/contactos',

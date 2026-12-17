@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getPlatformAdmin } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { normalizeDomain, isPlatformHost } from '@/lib/app-url'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,8 +57,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Ya existe una organización llamada "${orgName.trim()}"` }, { status: 400 })
     }
 
-    if (domain?.trim()) {
-      const existingDomain = await db.organization.findUnique({ where: { domain: domain.trim() } })
+    const cleanDomain = normalizeDomain(domain) || null
+    if (cleanDomain) {
+      if (isPlatformHost(cleanDomain)) {
+        return NextResponse.json({ error: 'No se puede asignar el dominio propio de la plataforma a un tenant' }, { status: 400 })
+      }
+      const existingDomain = await db.organization.findUnique({ where: { domain: cleanDomain } })
       if (existingDomain) return NextResponse.json({ error: 'Ese dominio ya está en uso' }, { status: 400 })
     }
 
@@ -68,7 +73,7 @@ export async function POST(req: NextRequest) {
       if (!user) return NextResponse.json({ error: 'No hay un usuario activo con ese email' }, { status: 404 })
 
       const org = await db.organization.create({
-        data: { name: orgName.trim(), domain: domain?.trim() || null },
+        data: { name: orgName.trim(), domain: cleanDomain },
         select: { id: true, name: true },
       })
 
@@ -98,7 +103,7 @@ export async function POST(req: NextRequest) {
     if (existingUser) return NextResponse.json({ error: 'Ese email ya está registrado' }, { status: 400 })
 
     const org = await db.organization.create({
-      data: { name: orgName.trim(), domain: domain?.trim() || null },
+      data: { name: orgName.trim(), domain: cleanDomain },
       select: { id: true, name: true },
     })
 

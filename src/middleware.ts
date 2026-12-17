@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
+import { isCustomTenantHost } from '@/lib/app-url'
 
 const PUBLIC_PATHS = [
   // Landing page pública de JustCRM y SEO
@@ -39,6 +40,7 @@ const PUBLIC_PATHS = [
   // cliente, que no tiene usuario del portal. Misma clase que /soporte.
   '/pagar',
   '/api/public/pay',
+  '/api/public/domain-branding',
   // Portal de clientes: login por magic link (Supabase OTP) — la pantalla de
   // ingreso y el callback de auth tienen que ser alcanzables sin sesión. El
   // RESTO de /portal/* sigue protegido (ver más abajo: sin sesión →
@@ -84,6 +86,15 @@ export async function middleware(req: NextRequest) {
     /\.(png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf)$/.test(pathname)
   ) {
     return NextResponse.next()
+  }
+
+  const rawHost = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
+  const customDomain = isCustomTenantHost(rawHost)
+
+  // En un dominio personalizado de un tenant (ej. gremio.abbaseguridad.com.ar),
+  // nunca exponer la landing comercial de JustCRM: redirigir directo al login.
+  if (customDomain && (pathname === '/landing' || pathname === '/landing.html' || pathname.startsWith('/landing/'))) {
+    return NextResponse.redirect(new URL('/login', req.url))
   }
 
   const isPublic = PUBLIC_PATHS.some(
@@ -138,9 +149,10 @@ export async function middleware(req: NextRequest) {
   }
 
   if (!user) {
-    // Si entran a la raíz sin sesión, redirigir a la landing page pública en vez del login
+    // En el dominio principal sin sesión mostramos la landing de JustCRM; en un
+    // dominio propio de un cliente vamos directo al login de su portal/CRM.
     if (pathname === '/') {
-      return NextResponse.redirect(new URL('/landing', req.url))
+      return NextResponse.redirect(new URL(customDomain ? '/login' : '/landing', req.url))
     }
     // Portal de clientes: su propia pantalla de ingreso (magic link), no el
     // /login del CRM interno.

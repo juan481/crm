@@ -62,7 +62,7 @@ export async function GET() {
         select: { enabled: true, config: true },
       }),
       prisma.user.findMany({
-        where: { organizationId: payload.orgId, status: 'ACTIVE' },
+        where: { organizationId: payload.orgId, status: 'ACTIVE', role: { notIn: ['GREMIO', 'CLIENTE', 'SUPPORT_EXTERNAL'] } },
         select: { name: true, email: true, role: true },
         orderBy: { name: 'asc' },
       }),

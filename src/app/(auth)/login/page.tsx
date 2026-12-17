@@ -1,11 +1,20 @@
 'use client'
 
-import { Suspense, useRef, useState, useTransition } from 'react'
+import { Suspense, useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Script from 'next/script'
 import { Eye, EyeOff, LogIn, Sparkles, ArrowRight, ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { isCustomTenantHost } from '@/lib/app-url'
+
+interface DomainBranding {
+  name: string
+  crmName: string
+  logoUrl: string | null
+  primaryColor: string
+  secondaryColor: string
+}
 
 declare global {
   interface Window {
@@ -37,6 +46,19 @@ function LoginForm() {
   const turnstileEl  = useRef<HTMLDivElement>(null)
   const widgetId      = useRef<string | null>(null)
   const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const [tenantBrand, setTenantBrand]   = useState<DomainBranding | null>(null)
+  const [isCustomHost, setIsCustomHost] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const custom = isCustomTenantHost(window.location.hostname)
+    setIsCustomHost(custom)
+    if (!custom) return
+    fetch('/api/public/domain-branding')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j?.data) setTenantBrand(j.data) })
+      .catch(() => {})
+  }, [])
 
   const renderTurnstile = () => {
     if (!TURNSTILE_SITE_KEY || !turnstileEl.current || !window.turnstile) return
@@ -144,13 +166,17 @@ function LoginForm() {
 
         {/* Footer del Panel Izquierdo: Solo navegación limpia sin duplicar Just Create */}
         <div className="flex items-center justify-between pt-6 border-t border-slate-800/80 relative z-10">
-          <Link
-            href="/landing"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
-          >
-            <span>← Volver a la página principal</span>
-          </Link>
-          <span className="text-xs text-slate-500">© 2026 JustCRM</span>
+          {!isCustomHost ? (
+            <Link
+              href="/landing"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
+            >
+              <span>← Volver a la página principal</span>
+            </Link>
+          ) : (
+            <span className="text-xs text-slate-400">{tenantBrand?.name ?? 'Portal de Acceso'}</span>
+          )}
+          <span className="text-xs text-slate-500">© 2026 {tenantBrand?.crmName ?? (isCustomHost ? 'Portal' : 'JustCRM')}</span>
         </div>
       </div>
 
@@ -166,15 +192,29 @@ function LoginForm() {
           {/* Tarjeta de Inicio de Sesión (Parte Clara / Blanca Pura) */}
           <div className="bg-white rounded-[28px] p-8 sm:p-10 border border-[#d6dde5] shadow-[0_20px_50px_rgba(15,23,42,0.1),0_1px_3px_rgba(15,23,42,0.06)] relative z-10">
             
-            {/* Logo de JustCRM arriba del login con colores originales sobre fondo blanco */}
+            {/* Logo arriba del login: marca de la org si entra por su dominio propio, o JustCRM */}
             <div className="flex items-center justify-center mb-6 pb-2">
-              <Link href="/landing" className="inline-block transition-transform hover:scale-[1.02]">
-                <img
-                  src="/Logo-sin-fondo.png"
-                  alt="JustCRM"
-                  className="h-14 sm:h-16 w-auto object-contain"
-                />
-              </Link>
+              {isCustomHost ? (
+                tenantBrand?.logoUrl ? (
+                  <img
+                    src={tenantBrand.logoUrl}
+                    alt={tenantBrand.name}
+                    className="h-14 sm:h-16 w-auto object-contain"
+                  />
+                ) : (
+                  <span className="text-xl font-bold text-[#181c1f]">
+                    {tenantBrand?.name ?? tenantBrand?.crmName ?? 'Acceso'}
+                  </span>
+                )
+              ) : (
+                <Link href="/landing" className="inline-block transition-transform hover:scale-[1.02]">
+                  <img
+                    src="/Logo-sin-fondo.png"
+                    alt="JustCRM"
+                    className="h-14 sm:h-16 w-auto object-contain"
+                  />
+                </Link>
+              )}
             </div>
 
             <div className="mb-7">

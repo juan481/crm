@@ -17,7 +17,10 @@ export async function GET(_req: Request, { params }: Params) {
     // ve el detalle de un pedido ajeno, ni siquiera de la misma org.
     const pedido = await db.pedido.findFirst({
       where: { id: params.id, organizationId: payload.orgId, userId: payload.userId },
-      include: { items: true },
+      include: {
+        items: true,
+        gremioCliente: { select: { id: true, nombre: true, localidad: true, telefono: true } },
+      },
     })
     if (!pedido) return NextResponse.json({ error: 'Pedido no encontrado' }, { status: 404 })
 

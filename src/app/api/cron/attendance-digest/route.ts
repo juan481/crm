@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
 
     const [users, records, orgs] = await Promise.all([
       db.user.findMany({
-        where: { status: 'ACTIVE' },
+        where: { status: 'ACTIVE', role: { notIn: ['GREMIO', 'CLIENTE', 'SUPPORT_EXTERNAL'] } },
         select: { id: true, name: true, role: true, organizationId: true },
       }),
       db.asistencia.findMany({

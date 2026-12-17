@@ -2,14 +2,15 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Boxes, ShoppingCart, Receipt } from 'lucide-react'
+import { Boxes, ShoppingCart, FileText, Receipt } from 'lucide-react'
 import { useGremioCartStore } from '@/store/gremio-cart-store'
 import { cn } from '@/lib/utils'
 
 const ITEMS = [
   { href: '/gremio/catalogo', label: 'Catálogo', icon: Boxes },
   { href: '/gremio/carrito', label: 'Carrito', icon: ShoppingCart },
-  { href: '/gremio/pedidos', label: 'Mis Pedidos', icon: Receipt },
+  { href: '/gremio/cotizaciones', label: 'Cotizaciones', icon: FileText },
+  { href: '/gremio/pedidos', label: 'Pedidos', icon: Receipt },
 ] as const
 
 // Bottom nav de 3 ítems fijos — no reusa MobileQuickBar (pensado para el

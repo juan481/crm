@@ -13,6 +13,7 @@ interface PedidoRow {
   status: 'PENDIENTE' | 'CONFIRMADO' | 'ENTREGADO' | 'CANCELADO'
   createdAt: string
   items: { id: string }[]
+  gremioCliente?: { id: string; nombre: string; localidad: string | null } | null
 }
 
 const STATUS_LABELS: Record<PedidoRow['status'], { label: string; color: string }> = {
@@ -57,7 +58,7 @@ export default function GremioPedidosPage() {
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${status.color}`}>{status.label}</span>
                   </div>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-subtle)' }}>
-                    {p.items.length} ítem{p.items.length !== 1 ? 's' : ''} · {formatDate(p.createdAt)}
+                    {p.gremioCliente ? `${p.gremioCliente.nombre} · ` : ''}{p.items.length} ítem{p.items.length !== 1 ? 's' : ''} · {formatDate(p.createdAt)}
                   </p>
                 </div>
                 <div className="text-right shrink-0">

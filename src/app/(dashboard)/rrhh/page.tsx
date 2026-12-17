@@ -168,8 +168,9 @@ export default function RrhhPage() {
     },
     staleTime: 5 * 60 * 1000,
   })
+  const PORTAL_ROLES = new Set(['GREMIO', 'CLIENTE', 'SUPPORT_EXTERNAL'])
   const roster: Array<{ id: string; name: string; role: string; avatarUrl: string | null; status: string }> =
-    (usersData?.data ?? []).filter((u: { status: string }) => u.status === 'ACTIVE')
+    (usersData?.data ?? []).filter((u: { status: string; role: string }) => u.status === 'ACTIVE' && !PORTAL_ROLES.has(u.role))
 
   // "Última vez" visible en el roster sin tener que entrar a cada ficha —
   // pedido explícito de Juan. Un timestamp por persona (su acceso más

@@ -342,6 +342,8 @@ model Organization {
   directorioContactoNotas DirectorioContactoNota[]
   cotizaciones            Cotizacion[]
   pedidos                 Pedido[]
+  gremioClientes          GremioCliente[]
+  gremioCotizaciones      GremioCotizacion[]
   asistencias             Asistencia[]
   loginEvents             LoginEvent[]
   turnosAsistencia        TurnoAsistencia[]
@@ -693,6 +695,8 @@ model User {
   memberships              OrganizationMembership[]
   pedidosComoAutor         Pedido[]                 @relation("PedidoAutor")
   pedidosAsignados         Pedido[]                 @relation("PedidoAsignado")
+  gremioClientes           GremioCliente[]          @relation("GremioClienteAutor")
+  gremioCotizaciones       GremioCotizacion[]       @relation("GremioCotizacionAutor")
   whatsAppConvsAssigned    WhatsAppConversation[]   @relation("WhatsAppAssignee")
   whatsAppMessagesSent     WhatsAppMessage[]        @relation("WhatsAppMessageSender")
   salesTargets             SalesTarget[]
@@ -1884,6 +1888,7 @@ model Empresa {
   // Usuarios de portal de cliente atados a esta Empresa (role === 'CLIENTE').
   portalUsers           User[]                 @relation("PortalUser")
   whatsAppConversations WhatsAppConversation[]
+  gremioClientes        GremioCliente[]
 
   @@index([organizationId])
   @@index([organizationId, name])
@@ -2539,9 +2544,12 @@ model Pedido {
   // por email de configuración del plugin "gremio-portal", ver
   // src/lib/users.ts findUserByEmail(). Null si no matchea ningún usuario
   // cargado todavía — el pedido igual se crea (falla suave).
-  assignedToId   String?
-  assignedTo     User?        @relation("PedidoAsignado", fields: [assignedToId], references: [id], onDelete: SetNull)
-  items          PedidoItem[]
+  assignedToId    String?
+  assignedTo      User?              @relation("PedidoAsignado", fields: [assignedToId], references: [id], onDelete: SetNull)
+  gremioClienteId String?
+  gremioCliente   GremioCliente?     @relation(fields: [gremioClienteId], references: [id], onDelete: SetNull)
+  cotizacionesOrigen GremioCotizacion[]
+  items           PedidoItem[]
   totalGremio    Float
   totalPublico   Float
   // Guardado (no recalculado a partir de los dos anteriores) — mismo
@@ -2577,6 +2585,79 @@ model PedidoItem {
   precioPublico Float
   quantity      Int
 
+  @@index([pedidoId])
+}
+
+// ─── Clientes y Cotizaciones del Portal Gremio (Abba, dic. 2026) ──────────
+// Cada usuario GREMIO (técnico / instalador externo) carga sus propios
+// clientes finales para cotizarles desde /gremio sin ver jamás la cartera de
+// la organización ni los clientes de otros técnicos. Del lado interno del CRM
+// (/portal-gremio), el equipo comercial sí ve todos los clientes y
+// cotizaciones cargados por cada técnico, y puede vincularlos opcionalmente a
+// una Empresa del directorio (`empresaId`).
+model GremioCliente {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation("GremioClienteAutor", fields: [userId], references: [id], onDelete: Cascade)
+  nombre         String
+  contacto       String?
+  telefono       String?
+  email          String?
+  cuit           String?
+  localidad      String?
+  notas          String?
+  empresaId      String?
+  empresa        Empresa?     @relation(fields: [empresaId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  cotizaciones   GremioCotizacion[]
+  pedidos        Pedido[]
+
+  @@index([organizationId, userId])
+  @@index([organizationId, createdAt])
+  @@index([empresaId])
+}
+
+model GremioCotizacion {
+  id               String        @id @default(cuid())
+  number           Int
+  organizationId   String
+  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User          @relation("GremioCotizacionAutor", fields: [userId], references: [id], onDelete: Cascade)
+  gremioClienteId  String
+  gremioCliente    GremioCliente @relation(fields: [gremioClienteId], references: [id], onDelete: Cascade)
+  // Snapshot del destinatario al momento de cotizar (preserva el PDF histórico).
+  clienteNombre    String
+  clienteContacto  String?
+  clienteTelefono  String?
+  clienteEmail     String?
+  clienteLocalidad String?
+  // Array de líneas: productos de catálogo (con precioGremio/precioPublico/unitPrice/ivaPct)
+  // + líneas libres opcionales del técnico (ej. instalación / mano de obra).
+  items            Json
+  basePriceMode    String        @default("PUBLICO") // 'PUBLICO' | 'GREMIO'
+  margenPct        Float         @default(0)         // ajuste % aplicado sobre la lista base
+  ivaDiscriminado  Boolean       @default(true)
+  currency         String        @default("USD")
+  subtotalNeto     Float
+  ivaTotal         Float         @default(0)
+  totalCliente     Float
+  totalCostoGremio Float         @default(0)
+  validityDays     Int           @default(15)
+  notes            String?
+  status           String        @default("ENVIADA") // 'ENVIADA' | 'ACEPTADA' | 'RECHAZADA'
+  pedidoId         String?
+  pedido           Pedido?       @relation(fields: [pedidoId], references: [id], onDelete: SetNull)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([organizationId, number])
+  @@index([organizationId, userId])
+  @@index([gremioClienteId])
   @@index([pedidoId])
 }
 

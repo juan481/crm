@@ -5,6 +5,7 @@ import { createWithSequence } from '@/lib/sequence'
 import { findUserByEmail } from '@/lib/users'
 import { getPluginConfig } from '@/lib/plugins'
 import { notifyGremioOrder } from '@/lib/gremio-notify'
+import { resolveOrCreateGremioCliente, type GremioClienteInput } from '@/lib/gremio-clientes'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +23,10 @@ export async function GET() {
     // Scopeado siempre a userId — un usuario Gremio nunca ve pedidos de otro.
     const pedidos = await db.pedido.findMany({
       where: { organizationId: payload.orgId, userId: payload.userId },
-      include: { items: true },
+      include: {
+        items: true,
+        gremioCliente: { select: { id: true, nombre: true, localidad: true } },
+      },
       orderBy: { createdAt: 'desc' },
     })
 
@@ -41,7 +45,12 @@ export async function POST(req: NextRequest) {
     if (!payload) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
     if (payload.role !== 'GREMIO') return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
 
-    const { items: rawItems, notes } = (await req.json()) as { items: RawItem[]; notes?: string }
+    const { items: rawItems, notes, gremioClienteId, nuevoCliente } = (await req.json()) as {
+      items: RawItem[]
+      notes?: string
+      gremioClienteId?: string | null
+      nuevoCliente?: GremioClienteInput | null
+    }
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
       return NextResponse.json({ error: 'El carrito está vacío' }, { status: 400 })
     }
@@ -98,6 +107,13 @@ export async function POST(req: NextRequest) {
     // Pierini todavía no tiene cuenta), el pedido se crea igual sin asignar.
     const assignee = config?.assigneeEmail ? await findUserByEmail(payload.orgId, config.assigneeEmail) : null
 
+    let linkedCliente: { id: string; nombre: string; localidad: string | null } | null = null
+    if (gremioClienteId || nuevoCliente?.nombre?.trim()) {
+      const clienteRes = await resolveOrCreateGremioCliente(db, payload.orgId, payload.userId, { gremioClienteId, nuevoCliente })
+      if (!clienteRes.ok) return NextResponse.json({ error: clienteRes.error }, { status: clienteRes.status })
+      linkedCliente = clienteRes.cliente
+    }
+
     const buyer = await db.user.findUnique({ where: { id: payload.userId }, select: { name: true, email: true } })
 
     const pedido = await createWithSequence<any>(db, 'pedido', payload.orgId, (number) =>
@@ -107,6 +123,7 @@ export async function POST(req: NextRequest) {
           organizationId: payload.orgId,
           userId: payload.userId,
           assignedToId: assignee?.id ?? null,
+          gremioClienteId: linkedCliente?.id ?? null,
           totalGremio,
           totalPublico,
           ahorro,
@@ -114,7 +131,7 @@ export async function POST(req: NextRequest) {
           notes: notes?.trim() || null,
           items: { create: itemsData },
         },
-        include: { items: true },
+        include: { items: true, gremioCliente: { select: { id: true, nombre: true, localidad: true } } },
       })
     )
 
@@ -123,6 +140,8 @@ export async function POST(req: NextRequest) {
       number: pedido.number,
       buyerName: buyer?.name ?? payload.email,
       buyerEmail: buyer?.email ?? payload.email,
+      clienteNombre: linkedCliente?.nombre ?? null,
+      clienteLocalidad: linkedCliente?.localidad ?? null,
       items: itemsData,
       totalGremio,
       totalPublico,

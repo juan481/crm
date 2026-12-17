@@ -26,6 +26,7 @@ interface PedidoDetail {
   notes: string | null
   createdAt: string
   items: PedidoItem[]
+  gremioCliente?: { id: string; nombre: string; localidad: string | null; telefono: string | null } | null
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -65,7 +66,10 @@ export default function GremioPedidoDetailPage() {
             <h1 className="text-lg font-bold" style={{ color: 'var(--color-text)' }}>Pedido #{String(pedido.number).padStart(3, '0')}</h1>
             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${status.color}`}>{status.label}</span>
           </div>
-          <p className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>{formatDateTime(pedido.createdAt)}</p>
+          <p className="text-xs" style={{ color: 'var(--color-text-subtle)' }}>
+            {pedido.gremioCliente ? `Cliente: ${pedido.gremioCliente.nombre}${pedido.gremioCliente.localidad ? ` (${pedido.gremioCliente.localidad})` : ''} · ` : ''}
+            {formatDateTime(pedido.createdAt)}
+          </p>
         </div>
       </div>
 

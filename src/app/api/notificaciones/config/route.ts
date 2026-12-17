@@ -43,7 +43,7 @@ export async function GET() {
         select: { type: true, enabled: true, recipients: true },
       }),
       prisma.user.findMany({
-        where: { organizationId: payload.orgId, status: 'ACTIVE' },
+        where: { organizationId: payload.orgId, status: 'ACTIVE', role: { notIn: ['GREMIO', 'CLIENTE', 'SUPPORT_EXTERNAL'] } },
         select: { id: true, name: true, email: true, role: true },
         orderBy: { name: 'asc' },
       }),
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
     // un aviso a un usuario de otra organización).
     const orgUserIds = new Set(
       (await prisma.user.findMany({
-        where: { organizationId: payload.orgId },
+        where: { organizationId: payload.orgId, role: { notIn: ['GREMIO', 'CLIENTE', 'SUPPORT_EXTERNAL'] } },
         select: { id: true },
       })).map((u) => u.id),
     )
